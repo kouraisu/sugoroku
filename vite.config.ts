@@ -5,6 +5,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const isDocsBuild = process.env.BUILD_TARGET === 'docs';
   return {
     base: './',
     plugins: [
@@ -20,7 +21,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
+          const outDirName = isDocsBuild ? 'docs' : 'dist';
+          const distDir = path.resolve(__dirname, outDirName);
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -29,6 +31,24 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: isDocsBuild
+      ? {
+          outDir: 'docs',
+          emptyOutDir: true,
+          rollupOptions: {
+            output: {
+              entryFileNames: 'assets/app.js',
+              chunkFileNames: 'assets/[name].js',
+              assetFileNames: (assetInfo) => {
+                if (assetInfo.name && assetInfo.name.endsWith('.css')) {
+                  return 'assets/app.css';
+                }
+                return 'assets/[name]-[hash][extname]';
+              },
+            },
+          },
+        }
+      : undefined,
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

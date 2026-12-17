@@ -56,7 +56,15 @@ function loadStats(): PersistedStats {
   try {
     const raw = localStorage.getItem(STATS_STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw) as PersistedStats;
+      const parsed = JSON.parse(raw) as Partial<PersistedStats> | null;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          gamesPlayed: typeof parsed.gamesPlayed === 'number' ? parsed.gamesPlayed : 0,
+          minigamesPlayed: typeof parsed.minigamesPlayed === 'number' ? parsed.minigamesPlayed : 0,
+          bestCoins: typeof parsed.bestCoins === 'number' ? parsed.bestCoins : 0,
+          lastWinnerName: typeof parsed.lastWinnerName === 'string' ? parsed.lastWinnerName : null,
+        };
+      }
     }
   } catch {
     // Ignore storage issues
