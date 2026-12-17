@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Zen Maru Gothic', 'Noto Sans JP', sans-serif;
+    --font-body: 'Noto Sans JP', 'Zen Maru Gothic', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-body);
+    background-color: #fbf7ee;
+    color: #1f2421;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes dice-tumble {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-14deg) scale(1.12) translateY(-6px);
+  }
+  50% {
+    transform: rotate(12deg) scale(0.95) translateY(2px);
+  }
+  75% {
+    transform: rotate(-8deg) scale(1.08) translateY(-4px);
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes pawn-hop {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    transform: translate(-50%, -72%) scale(1.12);
+  }
+}
+
+.animate-dice-tumble {
+  animation: dice-tumble 0.28s ease-in-out infinite;
+}
+
+.animate-pawn-hop {
+  animation: pawn-hop 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dice-tumble,
+  .animate-pawn-hop {
+    animation: none;
+  }
+}
