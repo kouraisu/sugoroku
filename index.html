@@ -19,5 +19,21 @@
   <body data-state="title">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if (
+        typeof location !== 'undefined' &&
+        location.hostname.endsWith('github.io') &&
+        document.querySelector('script[src*="/src/main.tsx"]')
+      ) {
+        setTimeout(function () {
+          if (!window.__SUGOROKU_MOUNTED__) {
+            var base = location.pathname.endsWith('/')
+              ? location.pathname
+              : location.pathname + '/';
+            location.replace(base + 'docs/');
+          }
+        }, 100);
+      }
+    </script>
   </body>
 </html>
