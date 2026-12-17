@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { CHARACTERS, ITEMS, TILE_STYLE_META } from '../game/boardData';
+import { BOARD_TABLE_BG, CHARACTER_AVATARS } from '../game/assets';
 import { BoardCourse, BoardTile, ItemId, PlayerState, TurnPhase } from '../game/types';
 
 interface SugorokuBoardProps {
@@ -161,7 +162,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
             >
               <div className="relative shrink-0">
                 <img
-                  src={meta.avatarUrl}
+                  src={CHARACTER_AVATARS[player.characterId]}
                   alt={player.name}
                   referrerPolicy="no-referrer"
                   className="h-10 w-10 rounded-full object-cover border-2"
@@ -208,7 +209,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
       >
         <div className="relative flex-1 min-h-[420px] min-w-[700px] md:min-w-0">
           <img
-            src="/src/assets/images/board_table_bg_1797473504557.jpg"
+            src={BOARD_TABLE_BG}
             alt="木目と和紙のすごろく盤面"
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover pointer-events-none select-none"
@@ -327,7 +328,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
                 } ${isTurn && phase === 'moving' ? 'animate-pawn-hop' : ''}`}
               >
                 <img
-                  src={meta.avatarUrl}
+                  src={CHARACTER_AVATARS[player.characterId]}
                   alt={`${player.name}のコマ`}
                   referrerPolicy="no-referrer"
                   className="h-full w-full rounded-full object-cover"

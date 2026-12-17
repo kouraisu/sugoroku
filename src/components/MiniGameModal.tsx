@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Award, Play, Trophy, X } from 'lucide-react';
 import { CHARACTERS, MINIGAME_CATALOG } from '../game/boardData';
+import { CHARACTER_AVATARS } from '../game/assets';
 import { resolveMiniGameRewards, simulateCpuMiniGameScore } from '../game/rules';
 import { sound } from '../game/sound';
 import { MiniGameId, MiniGameParticipantResult, PlayerState } from '../game/types';
@@ -228,7 +229,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                             {res.rank}位
                           </span>
                           <img
-                            src={char.avatarUrl}
+                            src={CHARACTER_AVATARS[p.characterId]}
                             alt={p.name}
                             referrerPolicy="no-referrer"
                             className="h-9 w-9 rounded-full object-cover border-2"

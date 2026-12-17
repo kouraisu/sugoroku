@@ -17,7 +17,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     color: '#D9381E',
     accentBg: '#FEF2EE',
     ringColor: '#B82810',
-    avatarUrl: '/src/assets/images/char_kitsune_1797473505348.jpg',
+    avatarUrl: './src/assets/images/char_kitsune_1797473505348.jpg',
   },
   tanuki: {
     id: 'tanuki',
@@ -26,7 +26,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     color: '#B46218',
     accentBg: '#FDF6EC',
     ringColor: '#8C490F',
-    avatarUrl: '/src/assets/images/char_tanuki_1797473504131.jpg',
+    avatarUrl: './src/assets/images/char_tanuki_1797473504131.jpg',
   },
   kappa: {
     id: 'kappa',
@@ -35,7 +35,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     color: '#2E7D5B',
     accentBg: '#EEF8F2',
     ringColor: '#1E5C41',
-    avatarUrl: '/src/assets/images/char_kappa_1797473505976.jpg',
+    avatarUrl: './src/assets/images/char_kappa_1797473505976.jpg',
   },
   maneki: {
     id: 'maneki',
@@ -44,7 +44,7 @@ export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
     color: '#1D4E89',
     accentBg: '#EFF5FB',
     ringColor: '#153A66',
-    avatarUrl: '/src/assets/images/char_maneki_1797473506509.jpg',
+    avatarUrl: './src/assets/images/char_maneki_1797473506509.jpg',
   },
 };
 

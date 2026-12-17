@@ -1,6 +1,7 @@
 import React from 'react';
 import { Volume2, VolumeX, Play, Gamepad2, Users, Bot, User } from 'lucide-react';
 import { BOARD_COURSES, CHARACTERS, CHARACTER_ORDER } from '../game/boardData';
+import { CHARACTER_AVATARS, TITLE_BG } from '../game/assets';
 import { BoardCourseId, PersistedStats, PlayerConfig } from '../game/types';
 
 interface TitleScreenProps {
@@ -35,7 +36,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Illustrated Key-Art Backdrop */}
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <img
-          src="/src/assets/images/title_bg_1797473504304.jpg"
+          src={TITLE_BG}
           alt="お祭りすごろくの盤面と提灯"
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover object-right opacity-95"
@@ -197,7 +198,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       className="flex items-center gap-2.5 rounded-xl border border-[#1F2421]/12 bg-white px-2.5 py-2"
                     >
                       <img
-                        src={meta.avatarUrl}
+                        src={CHARACTER_AVATARS[charId]}
                         alt={meta.name}
                         referrerPolicy="no-referrer"
                         className="h-10 w-10 rounded-full object-cover border-2 shrink-0"

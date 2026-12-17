@@ -1,6 +1,7 @@
 import React from 'react';
 import { Award, Coins, Crown, Gamepad2, RotateCcw, ShoppingBag, Sparkles, Trophy, X } from 'lucide-react';
 import { CHARACTERS, ITEMS, MINIGAME_CATALOG } from '../game/boardData';
+import { CHARACTER_AVATARS } from '../game/assets';
 import {
   BoardTile,
   EventOutcome,
@@ -271,7 +272,7 @@ export const VictoryModal: React.FC<{
                     {entry.rank}位
                   </span>
                   <img
-                    src={meta.avatarUrl}
+                    src={CHARACTER_AVATARS[entry.player.characterId]}
                     alt={entry.player.name}
                     referrerPolicy="no-referrer"
                     className="h-10 w-10 rounded-full object-cover border-2 shrink-0"
