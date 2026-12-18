@@ -110,7 +110,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
       data-minigame-id={miniGameId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
     >
-      <div className="w-full max-w-2xl rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-5 md:p-6 shadow-2xl">
+      <div className="w-full max-w-3xl rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 md:p-6 shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#1F2421]/10">
           <div>

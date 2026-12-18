@@ -40,17 +40,19 @@ test('rollDiceForPlayer respects double dice and power +3 bonus', () => {
 
 test('planBoardSteps stops at branch fork and preserves remaining steps', () => {
   const course = BOARD_COURSES.standard;
-  // Tile 5 is the fork in standard course
+  assert.equal(course.tiles.length, 60);
+  // Tile 5 is the first fork in standard course
   const plan = planBoardSteps(course, 2, 5);
   assert.equal(plan.landedTileId, 5);
   assert.equal(plan.awaitingBranch, true);
   assert.equal(plan.remainingSteps, 2);
-  assert.deepEqual(plan.branchOptions, [6, 25]);
+  assert.deepEqual(plan.branchOptions, [6, 47]);
 });
 
 test('planBoardSteps stops cleanly at goal even with leftover steps', () => {
   const course = BOARD_COURSES.short;
-  const plan = planBoardSteps(course, 18, 6);
+  assert.equal(course.tiles.length, 35);
+  const plan = planBoardSteps(course, course.goalTileId - 2, 6);
   assert.equal(plan.landedTileId, course.goalTileId);
   assert.equal(plan.reachedGoal, true);
   assert.equal(plan.remainingSteps, 0);

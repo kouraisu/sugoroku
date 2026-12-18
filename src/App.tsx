@@ -33,6 +33,7 @@ import {
 } from './game/types';
 import { TitleScreen } from './components/TitleScreen';
 import { SugorokuBoard } from './components/SugorokuBoard';
+import { CameraViewMode, Sugoroku3DViewport } from './components/Sugoroku3DViewport';
 import {
   BranchChoiceModal,
   MiniGameCatalogModal,
@@ -91,6 +92,7 @@ export default function App() {
   const [playerCount, setPlayerCount] = useState<number>(4);
   const [playerConfigs, setPlayerConfigs] = useState<PlayerConfig[]>(DEFAULT_CONFIGS);
   const [muted, setMuted] = useState<boolean>(false);
+  const [cameraMode, setCameraMode] = useState<CameraViewMode>('follow');
   const [stats, setStats] = useState<PersistedStats>(loadStats);
 
   // Active Match State
@@ -146,6 +148,10 @@ export default function App() {
     });
   }, []);
 
+  const toggleCameraMode = useCallback(() => {
+    setCameraMode((prev) => (prev === 'follow' ? 'overview' : 'follow'));
+  }, []);
+
   const startNewGame = useCallback(() => {
     clearScheduledTimers();
     if (document.activeElement instanceof HTMLElement) {
@@ -159,6 +165,7 @@ export default function App() {
     setPhase('ready');
     setDiceValues([1]);
     setDiceBonus(0);
+    setCameraMode('follow');
     setBranchInfo(null);
     setPendingEvent(null);
     setActiveMiniGame(null);
@@ -324,7 +331,6 @@ export default function App() {
 
       if (tile.type === 'shop') {
         if (actor.isCpu) {
-          // CPU buys power_plus3 if affordable and has room
           if (actor.coins >= 15 && actor.items.length < 3) {
             sound.playCoin();
             const updated = currentPlayers.map((p, idx) =>
@@ -334,10 +340,11 @@ export default function App() {
             );
             setPlayers(updated);
             setStatusMessage(`${actor.name} は道具屋で「韋駄天わらじ」を購入した！`);
+            scheduleTimer(() => advanceTurn(updated, actorIdx), 900);
           } else {
             setStatusMessage(`${actor.name} は道具屋をのぞいて通り過ぎた。`);
+            scheduleTimer(() => advanceTurn(currentPlayers, actorIdx), 900);
           }
-          scheduleTimer(() => advanceTurn(currentPlayers, actorIdx), 900);
         } else {
           setPhase('shop');
           setStatusMessage(`${actor.name} はお祭り道具屋に立ち寄った！`);
@@ -463,7 +470,7 @@ export default function App() {
               scheduleTimer(() => resolveLandedTile(plan.landedTileId, latest, actorIdx), 260);
             }
           }
-        }, (stepIdx + 1) * 230);
+        }, (stepIdx + 1) * 260);
       });
     },
     [course, resolveLandedTile, scheduleTimer],
@@ -475,7 +482,6 @@ export default function App() {
     setPhase('rolling');
     setStatusMessage(`${actor.name} がサイコロを振っています…`);
 
-    // Dice tumble animation ticks
     for (let i = 0; i < 5; i++) {
       scheduleTimer(() => {
         sound.playDiceTick();
@@ -499,7 +505,7 @@ export default function App() {
       setPlayers(clearedPlayers);
       setStatusMessage(`${actor.name} の出目は ${rolled.total}！`);
       animateStepSequence(actor.tileId, rolled.total, clearedPlayers, currentPlayerIndex);
-    }, 480);
+    }, 520);
   }, [animateStepSequence, currentPlayerIndex, phase, players, scheduleTimer, screenState]);
 
   // CPU Turn Auto-Trigger
@@ -524,7 +530,6 @@ export default function App() {
     const remainingItems = actor.items.filter((_, idx) => idx !== itemIdx);
 
     if (itemId === 'warp_swap') {
-      // Find furthest ahead other player
       const others = players.filter((p) => p.id !== actor.id);
       const target = others.sort((a, b) => b.tileId - a.tileId)[0];
       if (target) {
@@ -571,7 +576,7 @@ export default function App() {
     setPlayers(updated);
     scheduleTimer(() => {
       animateStepSequence(nextTileId, rem, updated, currentPlayerIndex);
-    }, 240);
+    }, 260);
   };
 
   const handleEventConfirm = () => {
@@ -654,6 +659,11 @@ export default function App() {
         return;
       }
 
+      if (e.code === 'KeyC' && screenState === 'playing' && !activeMiniGame && !showCatalog) {
+        toggleCameraMode();
+        return;
+      }
+
       if (screenState === 'title' && !showCatalog && !activeMiniGame) {
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
@@ -699,11 +709,34 @@ export default function App() {
     screenState,
     showCatalog,
     startNewGame,
+    toggleCameraMode,
     toggleMute,
   ]);
 
+  const previewPlayers =
+    screenState === 'title'
+      ? createInitialPlayers(playerConfigs.slice(0, playerCount))
+      : players;
+
+  const isModalBlocking = Boolean(
+    activeMiniGame || showCatalog || branchInfo || pendingEvent || phase === 'shop' || screenState === 'paused',
+  );
+
   return (
-    <div className="min-h-screen w-full bg-[#FBF7EE] text-[#1F2421] flex flex-col">
+    <div className="relative h-screen w-full overflow-hidden bg-[#87CEEB] text-[#0F172A] flex flex-col">
+      {/* Persistent 3D Tabletop Resort World (never unmounted between Title -> Playing) */}
+      <Sugoroku3DViewport
+        course={course}
+        players={previewPlayers}
+        currentPlayerIndex={screenState === 'title' ? 0 : currentPlayerIndex}
+        phase={phase}
+        screenState={screenState}
+        diceValues={diceValues}
+        cameraMode={cameraMode}
+        isModalBlocking={isModalBlocking}
+        onDiceClick={handleRollDice}
+      />
+
       {screenState === 'title' ? (
         <TitleScreen
           courseId={courseId}
@@ -723,15 +756,15 @@ export default function App() {
           stats={stats}
         />
       ) : (
-        <div className="flex-1 flex flex-col max-w-[1440px] w-full mx-auto min-h-screen">
+        <div className="relative z-10 flex-1 flex flex-col w-full h-full pointer-events-none">
           {/* Compact Top Utility Controls Strip */}
-          <div className="flex items-center justify-between px-4 pt-3 md:px-6 shrink-0">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-base md:text-lg font-black text-[#1F2421]">
+          <div className="flex items-center justify-between px-4 pt-3 md:px-6 shrink-0 pointer-events-auto">
+            <div className="flex items-center gap-2 rounded-xl border border-[#0EA5E9]/25 bg-white/90 px-3 py-1.5 shadow-sm">
+              <span className="font-display text-sm md:text-base font-black text-[#0F172A]">
                 わくわくすごろくパーティー
               </span>
-              <span className="hidden sm:inline text-xs text-[#57605A]">
-                · 先にゴールまたはスター★最多で優勝
+              <span className="hidden sm:inline text-xs font-bold text-[#0284C7]">
+                · 3Dテーブルトップ
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -743,9 +776,9 @@ export default function App() {
                   setShowCatalog(true);
                 }}
                 aria-label="ミニゲーム図鑑"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#1F2421]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#1F2421] hover:bg-[#F7F1E3]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0EA5E9]/25 bg-white/95 px-3 py-2 text-xs font-black text-[#0F172A] shadow-sm hover:bg-white"
               >
-                <Gamepad2 className="h-4 w-4 text-[#1D4E89]" />
+                <Gamepad2 className="h-4 w-4 text-[#0284C7]" />
                 <span className="hidden sm:inline whitespace-nowrap">図鑑</span>
               </button>
               <button
@@ -756,9 +789,9 @@ export default function App() {
                   toggleMute();
                 }}
                 aria-label={muted ? 'ミュート解除 (M)' : 'ミュート (M)'}
-                className="rounded-lg border border-[#1F2421]/15 bg-white p-2 text-[#1F2421] hover:bg-[#F7F1E3]"
+                className="rounded-xl border border-[#0EA5E9]/25 bg-white/95 p-2 text-[#0F172A] shadow-sm hover:bg-white"
               >
-                {muted ? <VolumeX className="h-4 w-4 text-[#D9381E]" /> : <Volume2 className="h-4 w-4 text-[#2E7D5B]" />}
+                {muted ? <VolumeX className="h-4 w-4 text-[#EF4444]" /> : <Volume2 className="h-4 w-4 text-[#10B981]" />}
               </button>
               <button
                 type="button"
@@ -768,7 +801,7 @@ export default function App() {
                   setScreenState('paused');
                 }}
                 aria-label="一時停止 (Esc)"
-                className="rounded-lg border border-[#1F2421]/15 bg-white p-2 text-[#1F2421] hover:bg-[#F7F1E3]"
+                className="rounded-xl border border-[#0EA5E9]/25 bg-white/95 p-2 text-[#0F172A] shadow-sm hover:bg-white"
               >
                 <Pause className="h-4 w-4" />
               </button>
@@ -784,6 +817,8 @@ export default function App() {
             diceValues={diceValues}
             diceBonus={diceBonus}
             statusMessage={statusMessage}
+            cameraMode={cameraMode}
+            onToggleCameraMode={toggleCameraMode}
             onRollDice={handleRollDice}
             onUseItem={handleUseItem}
           />

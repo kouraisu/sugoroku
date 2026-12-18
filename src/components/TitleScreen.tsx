@@ -1,7 +1,7 @@
 import React from 'react';
 import { Volume2, VolumeX, Play, Gamepad2, Users, Bot, User } from 'lucide-react';
 import { BOARD_COURSES, CHARACTERS, CHARACTER_ORDER } from '../game/boardData';
-import { CHARACTER_AVATARS, TITLE_BG } from '../game/assets';
+import { CHARACTER_AVATARS } from '../game/assets';
 import { BoardCourseId, PersistedStats, PlayerConfig } from '../game/types';
 
 interface TitleScreenProps {
@@ -32,85 +32,108 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   stats,
 }) => {
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#FBF7EE] text-[#1F2421] flex flex-col justify-between">
-      {/* Illustrated Key-Art Backdrop */}
-      <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-        <img
-          src={TITLE_BG}
-          alt="お祭りすごろくの盤面と提灯"
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover object-right opacity-95"
-        />
-        {/* Soft left scrim so typography sits cleanly over calm negative space */}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(90deg, rgba(251,247,238,0.97) 0%, rgba(251,247,238,0.92) 44%, rgba(251,247,238,0.35) 75%, rgba(251,247,238,0.08) 100%)',
-          }}
-        />
-      </div>
+    <div className="relative z-10 min-h-screen w-full flex flex-col justify-between pointer-events-none">
+      {/* Left soft sky-white scrim so setup stays crisp while right/center 3D island shines */}
+      <div
+        className="fixed inset-0 pointer-events-none -z-10"
+        style={{
+          background:
+            'linear-gradient(95deg, rgba(240,249,255,0.92) 0%, rgba(240,249,255,0.78) 38%, rgba(240,249,255,0.12) 66%, rgba(240,249,255,0) 100%)',
+        }}
+      />
 
-      {/* Top utility mute button */}
-      <div className="relative z-10 flex items-center justify-between px-6 pt-5 md:px-10">
-        <div className="text-xs font-medium tracking-wide text-[#57605A]">
+      {/* Top utility bar */}
+      <div className="flex items-center justify-between px-5 pt-4 md:px-10 pointer-events-auto">
+        <div className="rounded-xl bg-white/90 px-3.5 py-1.5 text-xs font-bold text-[#334155] shadow-sm border border-[#0EA5E9]/20">
           {stats.gamesPlayed > 0 ? (
             <span className="font-num">
-              対戦記録 {stats.gamesPlayed}回 · ミニゲーム挑戦 {stats.minigamesPlayed}回
+              対戦記録 {stats.gamesPlayed}回 · ミニゲーム {stats.minigamesPlayed}回
               {stats.lastWinnerName ? ` · 前回優勝 ${stats.lastWinnerName}` : ''}
             </span>
           ) : (
-            <span>和モダン・お祭りパーティーボードゲーム · ミニゲーム10種収録</span>
+            <span>3Dパーティーすごろく · ミニゲーム10種収録</span>
           )}
         </div>
+
         <button
           type="button"
           onClick={onToggleMute}
           aria-label={muted ? 'サウンドをオンにする' : 'サウンドをミュートする'}
-          className="inline-flex items-center gap-2 rounded-lg border border-[#1F2421]/15 bg-white/90 px-3 py-2 text-xs font-medium text-[#1F2421] shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D9381E]"
+          className="inline-flex items-center gap-2 rounded-xl border border-[#0EA5E9]/25 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#0F172A] shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7]"
         >
-          {muted ? <VolumeX className="h-4 w-4 text-[#D9381E]" /> : <Volume2 className="h-4 w-4 text-[#2E7D5B]" />}
+          {muted ? (
+            <VolumeX className="h-4 w-4 text-[#EF4444]" />
+          ) : (
+            <Volume2 className="h-4 w-4 text-[#10B981]" />
+          )}
           <span className="whitespace-nowrap">{muted ? '音オフ' : '音オン'}</span>
         </button>
       </div>
 
-      {/* Main Left-Aligned Setup & Emblem */}
-      <main className="relative z-10 mx-auto w-full max-w-7xl px-6 py-4 md:px-10 flex-1 flex items-center">
-        <div className="w-full max-w-xl">
-          {/* Bespoke Inline SVG Title Emblem */}
-          <div className="mb-5">
+      {/* Main Left-Third Wii Party U Setup Lockup */}
+      <main className="mx-auto w-full max-w-[1440px] px-5 py-3 md:px-10 flex-1 flex items-center">
+        <div className="w-full max-w-[530px] pointer-events-auto">
+          {/* Custom Wii Party U Style Inline SVG Title Emblem */}
+          <div className="mb-3.5">
             <svg
-              viewBox="0 0 520 118"
-              className="w-full max-w-[490px] h-auto"
+              viewBox="0 0 540 120"
+              className="w-full max-w-[500px] h-auto drop-shadow-md"
               role="img"
-              aria-label="大祭典！わくわくすごろくパーティー"
+              aria-label="3Dパーティースゴロク！わくわくアイランド"
             >
-              <rect x="4" y="8" width="512" height="102" rx="14" fill="#FFFDF8" stroke="#1F2421" strokeWidth="3" />
-              <rect x="10" y="14" width="500" height="90" rx="10" fill="none" stroke="#D99B26" strokeWidth="1.5" strokeDasharray="6 4" />
-              {/* Decorative wooden die badge */}
-              <g transform="translate(24, 29)">
-                <rect x="0" y="0" width="56" height="56" rx="12" fill="#D9381E" stroke="#1F2421" strokeWidth="2.5" />
-                <circle cx="17" cy="17" r="4.5" fill="#FFFDF8" />
-                <circle cx="39" cy="17" r="4.5" fill="#FFFDF8" />
-                <circle cx="28" cy="28" r="5" fill="#FFD166" />
-                <circle cx="17" cy="39" r="4.5" fill="#FFFDF8" />
-                <circle cx="39" cy="39" r="4.5" fill="#FFFDF8" />
+              <rect
+                x="4"
+                y="6"
+                width="532"
+                height="106"
+                rx="22"
+                fill="#FFFFFF"
+                stroke="#0284C7"
+                strokeWidth="4"
+              />
+              <rect
+                x="11"
+                y="13"
+                width="518"
+                height="92"
+                rx="16"
+                fill="#F0F9FF"
+                stroke="#38BDF8"
+                strokeWidth="2"
+              />
+              {/* Glossy 3D-style party die icon */}
+              <g transform="translate(24, 28)">
+                <rect
+                  x="0"
+                  y="0"
+                  width="60"
+                  height="60"
+                  rx="14"
+                  fill="#FF4757"
+                  stroke="#0F172A"
+                  strokeWidth="3"
+                />
+                <circle cx="18" cy="18" r="5" fill="#FFFFFF" />
+                <circle cx="42" cy="18" r="5" fill="#FFFFFF" />
+                <circle cx="30" cy="30" r="6" fill="#FACC15" />
+                <circle cx="18" cy="42" r="5" fill="#FFFFFF" />
+                <circle cx="42" cy="42" r="5" fill="#FFFFFF" />
               </g>
               <text
-                x="96"
+                x="100"
                 y="45"
-                fill="#D9381E"
-                fontSize="16"
-                fontWeight="800"
+                fill="#0284C7"
+                fontSize="15"
+                fontWeight="900"
                 fontFamily="'Zen Maru Gothic', 'Noto Sans JP', sans-serif"
-                letterSpacing="2"
+                letterSpacing="1.5"
               >
-                サイコロ × 10種のミニゲーム大祭典
+                みんなでワイワイ！3Dテーブルトップ大冒険
               </text>
               <text
-                x="95"
-                y="84"
-                fill="#1F2421"
+                x="98"
+                y="86"
+                fill="#0F172A"
                 fontSize="31"
                 fontWeight="900"
                 fontFamily="'Zen Maru Gothic', 'Noto Sans JP', sans-serif"
@@ -120,16 +143,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </svg>
           </div>
 
-          {/* Setup Card */}
+          {/* Setup Card (solid opaque-friendly rgba white, zero backdrop-blur) */}
           <section
             aria-label="ゲーム設定"
-            className="rounded-2xl border border-[#1F2421]/15 bg-[#FFFDF8]/95 p-5 shadow-md space-y-4"
+            className="rounded-3xl border-2 border-[#0EA5E9]/35 bg-[#FFFFFF]/95 p-5 shadow-xl space-y-4"
           >
             {/* Course Selection */}
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-bold tracking-wider text-[#57605A]">コース選択</span>
-                <span className="text-xs text-[#57605A]">分岐・ショップ・ワープあり</span>
+                <span className="text-xs font-black tracking-wider text-[#0284C7]">
+                  ステージ選択（背景で3Dプレビュー中）
+                </span>
+                <span className="text-xs font-bold text-[#64748B]">分岐・ワープ・屋台あり</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {(['short', 'standard'] as BoardCourseId[]).map((id) => {
@@ -140,44 +165,46 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       key={id}
                       type="button"
                       onClick={() => onSelectCourse(id)}
-                      className={`text-left rounded-xl border px-3.5 py-2.5 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D9381E] ${
+                      className={`text-left rounded-2xl border-2 px-3.5 py-2.5 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7] ${
                         active
-                          ? 'border-[#D9381E] bg-[#FEF2EE] shadow-sm'
-                          : 'border-[#1F2421]/12 bg-white hover:border-[#1F2421]/30'
+                          ? 'border-[#0EA5E9] bg-[#E0F2FE] shadow-sm'
+                          : 'border-[#E2E8F0] bg-white hover:border-[#94A3B8]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-bold text-[#1F2421] truncate">
+                        <span className="font-display text-sm font-black text-[#0F172A] truncate">
                           {course.name}
                         </span>
-                        <span className="text-xs font-bold text-[#D9381E] whitespace-nowrap">
-                          {active ? '選択中' : ''}
-                        </span>
+                        {active && (
+                          <span className="text-xs font-black text-[#0284C7] whitespace-nowrap">
+                            選択中
+                          </span>
+                        )}
                       </div>
-                      <p className="mt-0.5 text-xs text-[#57605A] truncate">{course.subtitle}</p>
+                      <p className="mt-0.5 text-xs text-[#475569] truncate">{course.subtitle}</p>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Player Count */}
+            {/* Player Count & Roster */}
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#57605A]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black tracking-wider text-[#0284C7]">
                   <Users className="h-3.5 w-3.5" />
-                  参加人数
+                  参加プレイヤー
                 </span>
-                <div className="inline-flex rounded-lg bg-[#F2ECE0] p-1">
+                <div className="inline-flex rounded-xl bg-[#F1F5F9] p-1">
                   {[2, 3, 4].map((count) => (
                     <button
                       key={count}
                       type="button"
                       onClick={() => onChangePlayerCount(count)}
-                      className={`rounded-md px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                      className={`rounded-lg px-3 py-1 text-xs font-black transition-colors whitespace-nowrap ${
                         playerCount === count
-                          ? 'bg-white text-[#1F2421] shadow-sm'
-                          : 'text-[#57605A] hover:text-[#1F2421]'
+                          ? 'bg-[#0EA5E9] text-white shadow-sm'
+                          : 'text-[#475569] hover:text-[#0F172A]'
                       }`}
                     >
                       {count}人
@@ -186,7 +213,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               </div>
 
-              {/* Player Roster */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {Array.from({ length: playerCount }).map((_, idx) => {
                   const cfg = playerConfigs[idx];
@@ -195,7 +221,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   return (
                     <div
                       key={charId}
-                      className="flex items-center gap-2.5 rounded-xl border border-[#1F2421]/12 bg-white px-2.5 py-2"
+                      className="flex items-center gap-2.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2"
                     >
                       <img
                         src={CHARACTER_AVATARS[charId]}
@@ -211,21 +237,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           maxLength={10}
                           aria-label={`プレイヤー${idx + 1}の名前`}
                           onChange={(e) => onUpdatePlayerConfig(idx, { name: e.target.value })}
-                          className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-bold text-[#1F2421] focus:border-[#1F2421]/25 focus:bg-[#FBF7EE] focus:outline-none"
+                          className="w-full rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-sm font-black text-[#0F172A] focus:border-[#38BDF8] focus:bg-white focus:outline-none"
                         />
-                        <div className="text-[11px] text-[#57605A] px-1 truncate">{meta.title}</div>
+                        <div className="text-[11px] font-medium text-[#64748B] px-1 truncate">
+                          {meta.title}
+                        </div>
                       </div>
                       <button
                         type="button"
                         disabled={idx === 0}
                         onClick={() => onUpdatePlayerConfig(idx, { isCpu: !cfg.isCpu })}
                         aria-label={`${cfg.name}の操作タイプ切替`}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-black whitespace-nowrap transition-colors ${
                           idx === 0
-                            ? 'bg-[#1F2421] text-white cursor-default'
+                            ? 'bg-[#0F172A] text-white cursor-default'
                             : cfg.isCpu
-                              ? 'bg-[#F2ECE0] text-[#57605A] hover:bg-[#E7DEC9]'
-                              : 'bg-[#1D4E89] text-white hover:bg-[#163B68]'
+                              ? 'bg-[#E2E8F0] text-[#475569] hover:bg-[#CBD5E1]'
+                              : 'bg-[#0EA5E9] text-white hover:bg-[#0284C7]'
                         }`}
                       >
                         {cfg.isCpu ? <Bot className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
@@ -237,13 +265,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Primary Actions */}
+            {/* Primary CTA */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
               <button
                 type="button"
                 data-start="true"
                 onClick={onStartGame}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#D9381E] px-6 py-3.5 font-display text-base font-black text-white shadow-sm transition-transform active:scale-[0.99] hover:bg-[#C02E16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F2421] whitespace-nowrap"
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FF4757] px-6 py-3.5 font-display text-base font-black text-white shadow-md transition-transform active:scale-[0.98] hover:bg-[#E11D48] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] whitespace-nowrap"
               >
                 <Play className="h-5 w-5 fill-current" />
                 <span>すごろくを始める</span>
@@ -251,20 +279,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button
                 type="button"
                 onClick={onOpenArcade}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#1F2421]/20 bg-white px-4 py-3.5 text-sm font-bold text-[#1F2421] transition-colors hover:bg-[#F7F1E3] whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-[#0EA5E9]/30 bg-white px-4 py-3.5 text-sm font-black text-[#0284C7] transition-colors hover:bg-[#F0F9FF] whitespace-nowrap"
               >
-                <Gamepad2 className="h-4 w-4 text-[#1D4E89]" />
-                <span>ミニゲーム10種を見る</span>
+                <Gamepad2 className="h-4 w-4" />
+                <span>ミニゲーム10種</span>
               </button>
             </div>
           </section>
         </div>
       </main>
 
-      {/* Bottom clean single-line control hint */}
-      <footer className="relative z-10 px-6 pb-4 md:px-10">
-        <p className="text-xs text-[#57605A]">
-          Space / Enter 開始 · ボード上 Space でサイコロ · Esc / P ポーズ · M ミュート
+      {/* Bottom single-line control hint */}
+      <footer className="px-6 pb-3.5 md:px-10">
+        <p className="inline-block rounded-lg bg-white/85 px-3 py-1 text-xs font-bold text-[#334155]">
+          Space / Enter 開始 · ドラッグで3D視点操作 · C カメラ切替 · Esc / P ポーズ · M ミュート
         </p>
       </footer>
     </div>
