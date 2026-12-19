@@ -285,3 +285,206 @@ export function calculateFinalRankings(players: PlayerState[]): FinalRankingEntr
 
   return entries;
 }
+
+export type BalloonParticipantStatus = 'active' | 'cashed_out' | 'busted';
+
+export interface BalloonPumpParticipantState {
+  playerId: number;
+  name: string;
+  characterId: PlayerState['characterId'];
+  isCpu: boolean;
+  score: number;
+  pumps: number;
+  status: BalloonParticipantStatus;
+}
+
+export interface BalloonPumpGameState {
+  limit: number;
+  air: number;
+  turnIndex: number;
+  participants: BalloonPumpParticipantState[];
+  ended: boolean;
+  poppedByPlayerId: number | null;
+  statusText: string;
+  lastActorPlayerId: number | null;
+  lastActionLabel: string;
+}
+
+export function createBalloonPumpState(
+  players: PlayerState[],
+  limit?: number,
+  rng: () => number = Math.random,
+): BalloonPumpGameState {
+  const safePlayers = players.length > 0 ? players : createInitialPlayers([
+    { name: 'あなた', characterId: 'kitsune', isCpu: false },
+    { name: 'ポン吉', characterId: 'tanuki', isCpu: true },
+  ]);
+  const computedLimit =
+    limit ?? 14 + safePlayers.length * 3 + Math.floor(rng() * 10);
+
+  const participants: BalloonPumpParticipantState[] = safePlayers.map((p) => ({
+    playerId: p.id,
+    name: p.name,
+    characterId: p.characterId,
+    isCpu: p.isCpu,
+    score: 0,
+    pumps: 0,
+    status: 'active',
+  }));
+
+  return {
+    limit: Math.max(8, computedLimit),
+    air: 0,
+    turnIndex: 0,
+    participants,
+    ended: false,
+    poppedByPlayerId: null,
+    statusText: `${participants[0].name} の番！空気を入れるか降りるか選ぼう！`,
+    lastActorPlayerId: null,
+    lastActionLabel: '',
+  };
+}
+
+function findNextActiveIndex(
+  participants: BalloonPumpParticipantState[],
+  fromIndex: number,
+): number {
+  const len = participants.length;
+  for (let offset = 1; offset <= len; offset++) {
+    const idx = (fromIndex + offset) % len;
+    if (participants[idx].status === 'active') {
+      return idx;
+    }
+  }
+  return -1;
+}
+
+export function applyBalloonPumpAction(
+  state: BalloonPumpGameState,
+  playerId: number,
+  action: { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' },
+): BalloonPumpGameState {
+  if (state.ended) return state;
+  const actor = state.participants[state.turnIndex];
+  if (!actor || actor.playerId !== playerId || actor.status !== 'active') {
+    return state;
+  }
+
+  if (action.type === 'cash_out') {
+    const updated = state.participants.map((p, idx) =>
+      idx === state.turnIndex ? { ...p, status: 'cashed_out' as const } : p,
+    );
+    const nextIdx = findNextActiveIndex(updated, state.turnIndex);
+    if (nextIdx === -1) {
+      return {
+        ...state,
+        participants: updated,
+        ended: true,
+        lastActorPlayerId: actor.playerId,
+        lastActionLabel: '降りた',
+        statusText: `全員降りて確定！大爆発なしで決着！`,
+      };
+    }
+    return {
+      ...state,
+      participants: updated,
+      turnIndex: nextIdx,
+      lastActorPlayerId: actor.playerId,
+      lastActionLabel: '降りた',
+      statusText: `${actor.name} は ${actor.score}点 で安全に降りた！次は ${updated[nextIdx].name} の番！`,
+    };
+  }
+
+  const nextAir = state.air + action.amount;
+  if (nextAir >= state.limit) {
+    const updated = state.participants.map((p, idx) => {
+      if (idx === state.turnIndex) {
+        return {
+          ...p,
+          pumps: p.pumps + action.amount,
+          score: 0,
+          status: 'busted' as const,
+        };
+      }
+      if (p.status === 'active') {
+        return {
+          ...p,
+          score: p.score + 30,
+        };
+      }
+      return p;
+    });
+    return {
+      ...state,
+      air: nextAir,
+      participants: updated,
+      ended: true,
+      poppedByPlayerId: actor.playerId,
+      lastActorPlayerId: actor.playerId,
+      lastActionLabel: `+${action.amount}で破裂！`,
+      statusText: `バンッ！！${actor.name} が風船を割った！(0点 / 生存者は+30点ボーナス)`,
+    };
+  }
+
+  const gained = action.amount * 12;
+  const updated = state.participants.map((p, idx) =>
+    idx === state.turnIndex
+      ? { ...p, pumps: p.pumps + action.amount, score: p.score + gained }
+      : p,
+  );
+  const nextIdx = findNextActiveIndex(updated, state.turnIndex);
+  const activeCount = updated.filter((p) => p.status === 'active').length;
+  const safeNextIdx = nextIdx === -1 ? state.turnIndex : nextIdx;
+
+  return {
+    ...state,
+    air: nextAir,
+    participants: updated,
+    turnIndex: safeNextIdx,
+    lastActorPlayerId: actor.playerId,
+    lastActionLabel: `+${action.amount}`,
+    statusText:
+      activeCount === 1
+        ? `${actor.name} が+${action.amount}回入れた！ラスト1人、どこまで攻める？`
+        : `${actor.name} が+${action.amount}回入れた！次は ${updated[safeNextIdx].name} の番！`,
+  };
+}
+
+export function chooseCpuBalloonAction(
+  state: BalloonPumpGameState,
+  playerId: number,
+  rng: () => number = Math.random,
+): { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' } {
+  const actor = state.participants.find((p) => p.playerId === playerId);
+  if (!actor || actor.score === 0) {
+    const roll = rng();
+    return { type: 'pump', amount: roll < 0.35 ? 1 : roll < 0.8 ? 2 : 3 };
+  }
+
+  // CPU estimates danger from current air relative to typical balloon capacity (~24-30)
+  const expectedCap = 14 + state.participants.length * 3 + 4;
+  const danger = state.air / expectedCap;
+  const cashOutChance =
+    danger >= 0.92 ? 0.85 : danger >= 0.78 ? 0.6 : danger >= 0.62 ? 0.32 : 0.08;
+
+  if (rng() < cashOutChance) {
+    return { type: 'cash_out' };
+  }
+
+  const maxSafe = danger >= 0.7 ? 1 : danger >= 0.5 ? 2 : 3;
+  const roll = rng();
+  const amount =
+    maxSafe === 1 ? 1 : maxSafe === 2 ? (roll < 0.65 ? 1 : 2) : roll < 0.35 ? 1 : roll < 0.75 ? 2 : 3;
+  return { type: 'pump', amount: amount as 1 | 2 | 3 };
+}
+
+export function getBalloonFinalScores(
+  state: BalloonPumpGameState,
+): Record<number, number> {
+  const scores: Record<number, number> = {};
+  for (const p of state.participants) {
+    scores[p.playerId] = p.score;
+  }
+  return scores;
+}
+

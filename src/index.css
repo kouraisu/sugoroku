@@ -60,6 +60,82 @@
   }
 }
 
+@keyframes fx-banner-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.84);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.95);
+  }
+}
+
+@keyframes fx-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.12);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-18px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.92);
+  }
+}
+
+@keyframes fx-cta-pulse {
+  0%,
+  100% {
+    box-shadow: 0 5px 14px rgba(255, 71, 87, 0.34);
+  }
+  50% {
+    box-shadow: 0 8px 26px rgba(255, 71, 87, 0.62);
+  }
+}
+
+@keyframes fx-turn-glow {
+  0%,
+  100% {
+    box-shadow: 0 6px 18px rgba(255, 71, 87, 0.2);
+  }
+  50% {
+    box-shadow: 0 6px 24px rgba(255, 71, 87, 0.44);
+  }
+}
+
+@keyframes fx-confetti-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--drift, 40px), 108vh, 0) rotate(720deg);
+    opacity: 0;
+  }
+}
+
 .animate-dice-tumble {
   animation: dice-tumble 0.28s ease-in-out infinite;
 }
@@ -68,9 +144,34 @@
   animation: pawn-hop 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.animate-fx-banner {
+  animation: fx-banner-pop 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fx-float {
+  animation: fx-float-up 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fx-cta {
+  animation: fx-cta-pulse 1.5s ease-in-out infinite;
+}
+
+.animate-fx-turn-glow {
+  animation: fx-turn-glow 1.8s ease-in-out infinite;
+}
+
+.animate-fx-confetti {
+  animation: fx-confetti-fall var(--fall-dur, 3.2s) linear var(--fall-delay, 0s) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-dice-tumble,
-  .animate-pawn-hop {
+  .animate-pawn-hop,
+  .animate-fx-banner,
+  .animate-fx-float,
+  .animate-fx-cta,
+  .animate-fx-turn-glow,
+  .animate-fx-confetti {
     animation: none;
   }
 }

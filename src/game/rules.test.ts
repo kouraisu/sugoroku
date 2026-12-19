@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOARD_COURSES, MINIGAME_CATALOG } from './boardData';
 import {
+  applyBalloonPumpAction,
   calculateFinalRankings,
+  chooseCpuBalloonAction,
+  createBalloonPumpState,
   createInitialPlayers,
+  getBalloonFinalScores,
   planBoardSteps,
   resolveMiniGameRewards,
   rollDiceForPlayer,
@@ -96,4 +100,53 @@ test('calculateFinalRankings awards goal bonus, minigame king, and coin king', (
   assert.equal(rankings[0].goalBonusCoins, 50);
   assert.equal(rankings[0].isMinigameKing, true);
   assert.equal(rankings[1].isCoinKing, true);
+});
+
+test('multiplayer BalloonPump lets all players participate, skips cashed-out turns, and awards survival bonus on pop', () => {
+  const players = createInitialPlayers([
+    { name: 'あなた', characterId: 'kitsune', isCpu: false },
+    { name: 'ポン吉', characterId: 'tanuki', isCpu: false },
+    { name: 'カッパ丸', characterId: 'kappa', isCpu: true },
+  ]);
+  let st = createBalloonPumpState(players, 8);
+  assert.equal(st.participants.length, 3);
+  assert.equal(st.turnIndex, 0);
+
+  st = applyBalloonPumpAction(st, 0, { type: 'pump', amount: 3 }); // air 3, P0 score 36
+  assert.equal(st.turnIndex, 1);
+  st = applyBalloonPumpAction(st, 1, { type: 'pump', amount: 2 }); // air 5, P1 score 24
+  assert.equal(st.turnIndex, 2);
+  st = applyBalloonPumpAction(st, 2, { type: 'pump', amount: 1 }); // air 6, P2 score 12
+  assert.equal(st.turnIndex, 0);
+
+  // P0 cashes out safely with 36 points
+  st = applyBalloonPumpAction(st, 0, { type: 'cash_out' });
+  assert.equal(st.participants[0].status, 'cashed_out');
+  assert.equal(st.turnIndex, 1);
+
+  // P1 pumps +2 -> hits limit 8 and bursts!
+  st = applyBalloonPumpAction(st, 1, { type: 'pump', amount: 2 });
+  assert.equal(st.ended, true);
+  assert.equal(st.poppedByPlayerId, 1);
+
+  const scores = getBalloonFinalScores(st);
+  assert.equal(scores[0], 36); // Cashed out keeps secured score
+  assert.equal(scores[1], 0); // Popped player gets 0
+  assert.equal(scores[2], 42); // Surviving active player gets 12 + 30 survival bonus
+});
+
+test('multiplayer BalloonPump ends cleanly when all players cash out and CPU chooses valid actions', () => {
+  const players = createInitialPlayers([
+    { name: 'あなた', characterId: 'kitsune', isCpu: false },
+    { name: 'ポン吉', characterId: 'tanuki', isCpu: true },
+  ]);
+  let st = createBalloonPumpState(players, 20);
+  st = applyBalloonPumpAction(st, 0, { type: 'pump', amount: 2 });
+  const cpuAct = chooseCpuBalloonAction(st, 1, () => 0.1);
+  assert.equal(cpuAct.type, 'pump');
+  st = applyBalloonPumpAction(st, 1, cpuAct);
+  st = applyBalloonPumpAction(st, 0, { type: 'cash_out' });
+  st = applyBalloonPumpAction(st, 1, { type: 'cash_out' });
+  assert.equal(st.ended, true);
+  assert.equal(st.poppedByPlayerId, null);
 });

@@ -1,4 +1,4 @@
-import { BoardCourse, BoardTile } from '../game/types';
+import { BoardCourse, BoardCourseId, BoardTile } from '../game/types';
 
 export const WORLD_BOARD_WIDTH = 76;
 export const WORLD_BOARD_DEPTH = 50;
@@ -9,29 +9,71 @@ export interface WorldPoint {
   z: number;
 }
 
-export function isElevatedBridgeTile(tile: BoardTile): boolean {
-  return tile.id >= 47 && tile.id <= 58;
+export function isSkybridgeTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
+  if (courseId === 'short') return false;
+  return tile.id >= 47 && tile.id <= 52;
+}
+
+export function isShrineCliffTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
+  if (courseId === 'short') return false;
+  return tile.id >= 53 && tile.id <= 58;
+}
+
+export function isElevatedBridgeTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
+  return isSkybridgeTile(tile, courseId) || isShrineCliffTile(tile, courseId);
+}
+
+export function isNorthernTerraceTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
+  if (courseId === 'short') {
+    return tile.id >= 26 && tile.id <= 34;
+  }
+  return (tile.id >= 27 && tile.id <= 46) || tile.id === 59;
 }
 
 /**
  * Converts a board tile's 0..100 percentage coordinates into 3D island world coordinates.
- * Elevated wooden skybridge branch tiles (id 47..58) rise onto scenic bridges,
- * and the Goal tile rests on a celebratory raised terrace.
+ * Gives both courses genuine multi-tier 3D height:
+ * - Skybridge shortcut (47..52) arcs cleanly above the southern lagoon/valley.
+ * - Shrine cliff shortcut (53..58) climbs along an elevated stone cliff terrace.
+ * - Northern ridges sit on raised castle/resort plateaus with the Goal on the grand summit.
  */
-export function getTileElevation(tile: BoardTile): number {
-  if (tile.type === 'goal') return 1.15;
-  if (isElevatedBridgeTile(tile)) return 1.12;
-  if (tile.type === 'warp') return 0.34;
-  if (tile.type === 'duel') return 0.28;
-  return 0.08;
+export function getTileElevation(tile: BoardTile, courseId?: BoardCourseId): number {
+  if (tile.type === 'goal') return courseId === 'short' ? 1.55 : 2.15;
+
+  if (courseId === 'short') {
+    if (tile.id >= 26 && tile.id <= 33) return 0.78;
+    if (tile.id >= 14 && tile.id <= 23) return 0.34;
+    if (tile.type === 'warp') return 0.38;
+    if (tile.type === 'duel') return 0.32;
+    return 0.14;
+  }
+
+  // Standard: 2大分岐！大江戸リゾート島
+  if (isSkybridgeTile(tile, courseId)) {
+    // Graceful arched taiko bridge curve peaking at middle tiles 49-50
+    const archT = (tile.id - 47) / 5;
+    return 1.35 + Math.sin(archT * Math.PI) * 1.15;
+  }
+  if (isShrineCliffTile(tile, courseId)) {
+    return 1.85;
+  }
+  if (tile.id >= 27 && tile.id <= 46) {
+    // Northern sakura hot-spring & castle approach ridge
+    if (tile.id >= 44) return 1.65;
+    return 1.15;
+  }
+  if (tile.id >= 14 && tile.id <= 25) return 0.42;
+  if (tile.type === 'warp') return 0.38;
+  if (tile.type === 'duel') return 0.34;
+  return 0.14;
 }
 
-export function tileToWorld(tile: BoardTile): WorldPoint {
+export function tileToWorld(tile: BoardTile, courseId?: BoardCourseId): WorldPoint {
   const nx = (tile.x - 50) / 100;
   const nz = (tile.y - 50) / 100;
   return {
     x: nx * WORLD_BOARD_WIDTH,
-    y: getTileElevation(tile),
+    y: getTileElevation(tile, courseId),
     z: nz * WORLD_BOARD_DEPTH,
   };
 }
@@ -39,7 +81,7 @@ export function tileToWorld(tile: BoardTile): WorldPoint {
 export function buildWorldTileMap(course: BoardCourse): Map<number, WorldPoint> {
   const map = new Map<number, WorldPoint>();
   for (const tile of course.tiles) {
-    map.set(tile.id, tileToWorld(tile));
+    map.set(tile.id, tileToWorld(tile, course.id));
   }
   return map;
 }

@@ -171,17 +171,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           : 'border-[#E2E8F0] bg-white hover:border-[#94A3B8]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-black text-[#0F172A] truncate">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="font-display text-[13px] leading-tight font-black text-[#0F172A]">
                           {course.name}
                         </span>
                         {active && (
-                          <span className="text-xs font-black text-[#0284C7] whitespace-nowrap">
+                          <span className="shrink-0 text-[11px] font-black text-[#0284C7] whitespace-nowrap">
                             選択中
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-[#475569] truncate">{course.subtitle}</p>
+                      <p className="mt-1 text-[11px] leading-snug text-[#475569]">{course.subtitle}</p>
                     </button>
                   );
                 })}

@@ -13,7 +13,7 @@ test('tileToWorld maps all course tiles inside the expanded island bounds withou
     const map = buildWorldTileMap(course);
     assert.equal(map.size, course.tiles.length);
     const points = course.tiles.map((tile) => {
-      const pt = tileToWorld(tile);
+      const pt = tileToWorld(tile, course.id);
       assert.ok(Math.abs(pt.x) <= 36, `Tile ${tile.id} X out of bounds: ${pt.x}`);
       assert.ok(Math.abs(pt.z) <= 22, `Tile ${tile.id} Z out of bounds: ${pt.z}`);
       assert.ok(pt.y > 0, `Tile ${tile.id} should sit above tabletop y=0`);
@@ -32,6 +32,24 @@ test('tileToWorld maps all course tiles inside the expanded island bounds withou
       }
     }
   }
+});
+
+test('course-specific elevations raise Edo skybridge arch, shrine cliff, and goals above start', () => {
+  const short = BOARD_COURSES.short;
+  const shortStart = tileToWorld(short.tiles[0], 'short');
+  const shortGoal = tileToWorld(short.tiles[short.goalTileId], 'short');
+  assert.ok(shortGoal.y > shortStart.y + 1.0);
+
+  const edo = BOARD_COURSES.standard;
+  const edoStart = tileToWorld(edo.tiles[0], 'standard');
+  const edoGoal = tileToWorld(edo.tiles[edo.goalTileId], 'standard');
+  const bridgeEdge = tileToWorld(edo.tiles[47], 'standard');
+  const bridgePeak = tileToWorld(edo.tiles[49], 'standard');
+  const shrineCliff = tileToWorld(edo.tiles[55], 'standard');
+
+  assert.ok(edoGoal.y > edoStart.y + 1.5);
+  assert.ok(bridgePeak.y > bridgeEdge.y, 'Skybridge center should arch higher than its ends');
+  assert.ok(shrineCliff.y > edoStart.y + 1.2, 'Shrine cliff shortcut should sit elevated above base');
 });
 
 test('getPawnSlotOffset separates multiple pawns cleanly on shared tiles', () => {

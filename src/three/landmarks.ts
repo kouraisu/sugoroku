@@ -1,0 +1,742 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { BoardCourseId } from '../game/types';
+
+/**
+ * Stylized sunlit sky dome using a crisp procedural gradient CanvasTexture
+ * mapped onto a low-segment MeshBasicMaterial sphere for rich color with zero shader cost.
+ */
+export function createSkyDome(courseId: BoardCourseId): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(280, 18, 12);
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  if (courseId === 'short') {
+    grad.addColorStop(0.0, '#0284C7');
+    grad.addColorStop(0.38, '#38BDF8');
+    grad.addColorStop(0.56, '#E0F7FF');
+    grad.addColorStop(0.66, '#BAE6FD');
+    grad.addColorStop(1.0, '#0EA5E9');
+  } else {
+    grad.addColorStop(0.0, '#1D6FA5');
+    grad.addColorStop(0.36, '#67B7DC');
+    grad.addColorStop(0.55, '#FEF3C7');
+    grad.addColorStop(0.66, '#E0F2FE');
+    grad.addColorStop(1.0, '#38BDF8');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  return new THREE.Mesh(geo, mat);
+}
+
+/**
+ * Composite multi-part tropical Palm Tree for おてがる縁日リゾート島.
+ */
+export function createPalmTreeGroup(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.88 });
+  const leafMat = new THREE.MeshStandardMaterial({
+    color: 0x22c55e,
+    roughness: 0.62,
+  });
+  const nutMat = new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.7 });
+
+  // Slightly curved trunk built from 4 tapered segments
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < 4; i++) {
+    const segH = 0.9;
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18 - i * 0.025, 0.23 - i * 0.025, segH, 8),
+      trunkMat,
+    );
+    seg.position.set(cx, cy + segH * 0.5, 0);
+    seg.rotation.z = -0.09 * (i + 1);
+    seg.castShadow = true;
+    group.add(seg);
+    cx += 0.08 * (i + 1);
+    cy += segH - 0.04;
+  }
+
+  // Crown coconuts
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const nut = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), nutMat);
+    nut.position.set(cx + Math.cos(a) * 0.22, cy - 0.08, Math.sin(a) * 0.22);
+    group.add(nut);
+  }
+
+  // 6 arched fronds
+  const frondGeo = new THREE.ConeGeometry(0.45, 2.25, 6);
+  frondGeo.scale(1, 1, 0.22);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const frondPivot = new THREE.Group();
+    frondPivot.position.set(cx, cy + 0.05, 0);
+    frondPivot.rotation.y = a;
+    const frond = new THREE.Mesh(frondGeo, leafMat);
+    frond.position.set(0.95, 0.08, 0);
+    frond.rotation.z = -1.25;
+    frond.castShadow = true;
+    frondPivot.add(frond);
+    group.add(frondPivot);
+  }
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Composite multi-cluster Cherry Blossom (桜) Tree for 大江戸リゾート島 & 桜の湯けむり村.
+ */
+export function createSakuraTreeGroup(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 });
+  const petalMatA = new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.72 });
+  const petalMatB = new THREE.MeshStandardMaterial({ color: 0xfbcfe8, roughness: 0.75 });
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, 2.1, 10), trunkMat);
+  trunk.position.y = 1.05;
+  trunk.castShadow = true;
+  group.add(trunk);
+
+  const puffs: [number, number, number, number, boolean][] = [
+    [0, 2.65, 0, 1.35, true],
+    [-0.95, 2.35, 0.45, 0.98, false],
+    [0.95, 2.3, -0.35, 0.95, false],
+    [0.35, 2.95, 0.55, 0.88, false],
+    [-0.45, 2.9, -0.65, 0.85, true],
+  ];
+  for (const [px, py, pz, r, isA] of puffs) {
+    const puff = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r, 0),
+      isA ? petalMatA : petalMatB,
+    );
+    puff.position.set(px, py, pz);
+    puff.scale.set(1.15, 0.78, 1.1);
+    puff.castShadow = true;
+    group.add(puff);
+  }
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Striped Beach Parasol + Lounge Chair vignette for the sandy resort shore.
+ */
+export function createBeachParasolGroup(colorHex: number): THREE.Group {
+  const group = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+  const chairMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 });
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.4, 8), poleMat);
+  pole.position.y = 1.2;
+  group.add(pole);
+
+  const umbrella = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.62, 10), canopyMat);
+  umbrella.position.y = 2.25;
+  umbrella.castShadow = true;
+  group.add(umbrella);
+
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), whiteMat);
+  cap.position.y = 2.58;
+  group.add(cap);
+
+  const chair = new THREE.Mesh(new RoundedBoxGeometry(0.7, 0.22, 1.4, 2, 0.05), chairMat);
+  chair.position.set(0.85, 0.14, 0.2);
+  chair.rotation.y = 0.25;
+  group.add(chair);
+
+  return group;
+}
+
+/**
+ * Traditional glowing stone lantern (石灯籠) for shrine paths & onsen gardens.
+ */
+export function createStoneLanternGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.8,
+    roughness: 0.2,
+  });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.28, 6), stoneMat);
+  base.position.y = 0.14;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.9, 8), stoneMat);
+  shaft.position.y = 0.72;
+  const chamber = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.36, 6), glowMat);
+  chamber.position.y = 1.32;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.36, 6), stoneMat);
+  roof.position.y = 1.66;
+  const jewel = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), stoneMat);
+  jewel.position.y = 1.88;
+  group.add(base, shaft, chamber, roof, jewel);
+  return group;
+}
+
+/**
+ * Iconic Ennichi Festival Taiko Yagura Tower (お祭り太鼓やぐら) for おてがる縁日リゾート島.
+ * Features red-and-white bunting, stacked scaffold, Taiko drum, roof, and radial glowing lantern strings.
+ */
+export function createYaguraTowerGroup(buntingTex: THREE.CanvasTexture): THREE.Group {
+  const group = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+  const buntingMat = new THREE.MeshStandardMaterial({
+    map: buntingTex,
+    color: 0xffffff,
+    roughness: 0.65,
+    side: THREE.DoubleSide,
+  });
+  const drumSkinMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.55 });
+  const lanternRedMat = new THREE.MeshStandardMaterial({
+    color: 0xf87171,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.55,
+    roughness: 0.35,
+  });
+  const lanternGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.6,
+    roughness: 0.35,
+  });
+
+  // Base festival platform + red/white bunting skirt
+  const plinth = new THREE.Mesh(new RoundedBoxGeometry(5.6, 0.4, 5.6, 2, 0.08), woodMat);
+  plinth.position.y = 0.2;
+  plinth.receiveShadow = true;
+  group.add(plinth);
+
+  const stage = new THREE.Mesh(new RoundedBoxGeometry(4.4, 2.1, 4.4, 2, 0.06), buntingMat);
+  stage.position.y = 1.45;
+  stage.castShadow = true;
+  group.add(stage);
+
+  const upperDeck = new THREE.Mesh(new RoundedBoxGeometry(4.8, 0.26, 4.8, 2, 0.05), woodMat);
+  upperDeck.position.y = 2.6;
+  group.add(upperDeck);
+
+  // Corner pillars holding upper roof
+  [-1.85, 1.85].forEach((px) => {
+    [-1.85, 1.85].forEach((pz) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.0, 10), redMat);
+      post.position.set(px, 4.1, pz);
+      post.castShadow = true;
+      group.add(post);
+    });
+  });
+
+  // Taiko drum perched on top deck
+  const drumBody = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.05, 16), redMat);
+  drumBody.rotation.z = Math.PI / 2;
+  drumBody.position.set(0, 3.55, 0);
+  group.add(drumBody);
+  [-0.54, 0.54].forEach((dx) => {
+    const face = new THREE.Mesh(new THREE.CircleGeometry(0.72, 16), drumSkinMat);
+    face.rotation.y = dx < 0 ? -Math.PI / 2 : Math.PI / 2;
+    face.position.set(dx, 3.55, 0);
+    group.add(face);
+  });
+
+  // Layered festive roof canopy
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.3, 1.55, 4), redMat);
+  roof.position.y = 6.2;
+  roof.rotation.y = Math.PI / 4;
+  roof.castShadow = true;
+  group.add(roof);
+
+  const roofTrim = new THREE.Mesh(
+    new RoundedBoxGeometry(5.6, 0.24, 5.6, 2, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.65 }),
+  );
+  roofTrim.position.y = 5.48;
+  group.add(roofTrim);
+
+  // 4 radiating festival chochin lantern garlands (low-poly fast spheres)
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+  const lanternGeo = new THREE.SphereGeometry(0.28, 7, 6);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const endX = Math.cos(ang) * 9.5;
+    const endZ = Math.sin(ang) * 8.0;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.4, 6), woodMat);
+    post.position.set(endX, 1.7, endZ);
+    group.add(post);
+
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(Math.cos(ang) * 2.2, 5.1, Math.sin(ang) * 2.2),
+      new THREE.Vector3(endX * 0.6, 3.4, endZ * 0.6),
+      new THREE.Vector3(endX, 3.2, endZ),
+    );
+    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 6, 0.035, 4, false), ropeMat);
+    group.add(wire);
+
+    for (let j = 1; j <= 4; j++) {
+      const p = curve.getPoint(j / 5);
+      const bulb = new THREE.Mesh(lanternGeo, (i + j) % 2 === 0 ? lanternRedMat : lanternGoldMat);
+      bulb.scale.set(0.85, 1.25, 0.85);
+      bulb.position.copy(p).add(new THREE.Vector3(0, -0.26, 0));
+      group.add(bulb);
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Cheerful turquoise Tropical Resort Pool with wooden mini-deck for おてがる縁日リゾート島.
+ */
+export function createTropicalPoolGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 });
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x06b6d4,
+    roughness: 0.14,
+    metalness: 0.18,
+  });
+  const floatMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.3 });
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.42, 12, 32), rimMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.25;
+  rim.scale.set(1.25, 0.85, 1);
+  group.add(rim);
+
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.1, 0.32, 32), waterMat);
+  water.position.y = 0.16;
+  water.scale.set(1.25, 1, 0.85);
+  group.add(water);
+
+  // Cute inflatable flamingo/donut ring bobbing in pool
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.22, 10, 18), floatMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(1.2, 0.42, 0.3);
+  group.add(ring);
+
+  group.userData.floatRing = ring;
+  return group;
+}
+
+/**
+ * Grand Multi-Tiered Edo Castle Keep (天守閣) for 2大分岐！大江戸リゾート島.
+ * White plaster keeps, stone base (石垣), dark kawara tiered roofs, and golden shachihoko!
+ */
+export function createEdoCastleKeepGroup(
+  stoneTex: THREE.CanvasTexture,
+  roofTex: THREE.CanvasTexture,
+): THREE.Group {
+  const group = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: stoneTex,
+    color: 0xffffff,
+    roughness: 0.85,
+  });
+  const plasterMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    color: 0xffffff,
+    roughness: 0.48,
+    metalness: 0.12,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.22,
+    metalness: 0.88,
+  });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.72 });
+
+  // Stone castle foundation (石垣台)
+  const foundation = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.8, 2.8, 4), stoneMat);
+  foundation.position.y = 1.4;
+  foundation.rotation.y = Math.PI / 4;
+  foundation.castShadow = true;
+  foundation.receiveShadow = true;
+  group.add(foundation);
+
+  // 4 stepped castle tiers
+  const tiers = [
+    { w: 4.5, h: 1.9, rw: 4.2, rh: 1.15 },
+    { w: 3.4, h: 1.65, rw: 3.3, rh: 1.0 },
+    { w: 2.5, h: 1.5, rw: 2.55, rh: 0.9 },
+    { w: 1.75, h: 1.35, rw: 1.95, rh: 1.05 },
+  ];
+  let curY = 2.8;
+  tiers.forEach((t, idx) => {
+    const body = new THREE.Mesh(new RoundedBoxGeometry(t.w, t.h, t.w, 1, 0.04), plasterMat);
+    body.position.y = curY + t.h * 0.5;
+    body.castShadow = true;
+    group.add(body);
+
+    // Dark wooden window lattice band
+    const winBand = new THREE.Mesh(new THREE.BoxGeometry(t.w + 0.08, 0.34, t.w + 0.08), woodMat);
+    winBand.position.y = curY + t.h * 0.58;
+    group.add(winBand);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(t.rw, t.rh, 4), roofMat);
+    roof.position.y = curY + t.h + t.rh * 0.38;
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    group.add(roof);
+
+    curY += t.h + (idx < tiers.length - 1 ? 0.25 : t.rh * 0.85);
+  });
+
+  // Golden ridge beam & twin iconic Shachihoko ornaments
+  const ridge = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.2, 0.24, 1, 0.04), goldMat);
+  ridge.position.y = curY + 0.05;
+  group.add(ridge);
+
+  [-0.72, 0.72].forEach((sx) => {
+    const shachi = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 8), goldMat);
+    shachi.position.set(sx, curY + 0.4, 0);
+    shachi.rotation.z = sx < 0 ? 0.28 : -0.28;
+    group.add(shachi);
+  });
+
+  return group;
+}
+
+/**
+ * Iconic Five-Story Japanese Pagoda (五重塔) for 大江戸リゾート島 center-west vista.
+ */
+export function createFiveStoryPagodaGroup(roofTex: THREE.CanvasTexture): THREE.Group {
+  const group = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.68 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    color: 0xffffff,
+    roughness: 0.5,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.22,
+    metalness: 0.88,
+  });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82 });
+
+  const base = new THREE.Mesh(new RoundedBoxGeometry(3.4, 0.6, 3.4, 2, 0.06), stoneMat);
+  base.position.y = 0.3;
+  group.add(base);
+
+  let curY = 0.6;
+  for (let i = 0; i < 5; i++) {
+    const scale = 1 - i * 0.12;
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1 * scale, 1.05, 2.1 * scale),
+      i % 2 === 0 ? redMat : whiteMat,
+    );
+    body.position.y = curY + 0.52;
+    body.castShadow = true;
+    group.add(body);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.45 * scale, 0.58, 4), roofMat);
+    roof.position.y = curY + 1.18;
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    group.add(roof);
+
+    curY += 1.24;
+  }
+
+  // Golden Sorin spire on crest
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.16, 2.3, 10), goldMat);
+  spire.position.y = curY + 1.15;
+  group.add(spire);
+
+  return group;
+}
+
+/**
+ * Traditional Edo Machiya Townhouse (商家・茶屋) for 海辺のにぎわい商店街.
+ */
+export function createMachiyaHouseGroup(
+  roofTex: THREE.CanvasTexture,
+  norenHex = 0x1d4ed8,
+): THREE.Group {
+  const group = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 });
+  const plasterMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    color: 0xffffff,
+    roughness: 0.52,
+  });
+  const shojiMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.4,
+    roughness: 0.45,
+  });
+  const norenMat = new THREE.MeshStandardMaterial({ color: norenHex, roughness: 0.7 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.2, 2.2), woodMat);
+  body.position.y = 1.1;
+  body.castShadow = true;
+  group.add(body);
+
+  const upperWall = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.9, 2.15), plasterMat);
+  upperWall.position.y = 1.65;
+  group.add(upperWall);
+
+  // Glowing shoji front door + noren curtain
+  const shoji = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.08), shojiMat);
+  shoji.position.set(0, 0.55, 1.11);
+  group.add(shoji);
+
+  const noren = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.42, 0.08), norenMat);
+  noren.position.set(0, 1.02, 1.18);
+  group.add(noren);
+
+  // Kawara pitched roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.35, 1.15, 4), roofMat);
+  roof.position.y = 2.7;
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.set(1.08, 1, 0.95);
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Lower shop awning eaves
+  const eaves = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 0.65), roofMat);
+  eaves.position.set(0, 1.28, 1.32);
+  eaves.rotation.x = 0.28;
+  group.add(eaves);
+
+  return group;
+}
+
+/**
+ * Steaming Outdoor Hot Spring Bath (露天風呂) for 桜の湯けむり村.
+ */
+export function createOnsenBathGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.18,
+    roughness: 0.16,
+    metalness: 0.12,
+  });
+  const bambooMat = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.65 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65 });
+  const steamMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    roughness: 1.0,
+  });
+
+  // Ring of sculpted mossy bath rocks
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68 + (i % 3) * 0.15, 0), rockMat);
+    rock.position.set(Math.cos(a) * 2.55, 0.35, Math.sin(a) * 2.05);
+    rock.scale.set(1.25, 0.78, 1.1);
+    rock.castShadow = true;
+    group.add(rock);
+  }
+
+  const pool = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.55, 0.35, 24), waterMat);
+  pool.position.y = 0.22;
+  pool.scale.set(1.04, 1, 0.84);
+  group.add(pool);
+
+  // Bamboo privacy screen along back edge
+  const fence = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.35, 0.16), bambooMat);
+  fence.position.set(0, 0.78, -2.3);
+  group.add(fence);
+
+  // Tiny cypress bucket & bamboo spout
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.28, 12), woodMat);
+  bucket.position.set(1.7, 0.55, 1.45);
+  group.add(bucket);
+
+  // Animated rising steam puffs
+  const steamPuffs: { mesh: THREE.Mesh; baseX: number; baseZ: number; offset: number }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.42 + (i % 2) * 0.16, 10, 8), steamMat);
+    const bx = (i - 2) * 0.75;
+    const bz = (i % 2 === 0 ? -0.35 : 0.45);
+    puff.position.set(bx, 1.1 + i * 0.22, bz);
+    group.add(puff);
+    steamPuffs.push({ mesh: puff, baseX: bx, baseZ: bz, offset: i * 1.1 });
+  }
+  group.userData.steamPuffs = steamPuffs;
+  return group;
+}
+
+/**
+ * Vermilion Shinto Shrine Hall (本殿) perched beside the cliff shortcut.
+ */
+export function createShrineHallGroup(roofTex: THREE.CanvasTexture): THREE.Group {
+  const group = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.7 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    color: 0xffffff,
+    roughness: 0.46,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+
+  const base = new THREE.Mesh(new RoundedBoxGeometry(3.8, 0.48, 2.8, 2, 0.06), woodMat);
+  base.position.y = 0.24;
+  group.add(base);
+
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.8, 2.2), whiteMat);
+  hall.position.y = 1.38;
+  hall.castShadow = true;
+  group.add(hall);
+
+  [-1.5, 1.5].forEach((px) => {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.0, 10), redMat);
+    col.position.set(px, 1.4, 1.12);
+    group.add(col);
+  });
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.85, 1.25, 4), roofMat);
+  roof.position.y = 2.88;
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.set(1.22, 1, 0.92);
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Golden bell & red rope
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), goldMat);
+  bell.position.set(0, 1.72, 1.28);
+  group.add(bell);
+
+  return group;
+}
+
+/**
+ * Scenic Central Koi Pond with arched red drum bridge and animated swimming Koi fish.
+ */
+export function createKoiPondGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88 });
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9,
+    roughness: 0.14,
+    metalness: 0.18,
+  });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
+  const lilyMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 });
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.46, 10, 30), stoneMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.2;
+  rim.scale.set(1.32, 0.72, 1);
+  group.add(rim);
+
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.26, 30), waterMat);
+  water.position.y = 0.13;
+  water.scale.set(1.32, 1, 0.72);
+  group.add(water);
+
+  // Cute arched vermilion garden bridge with side railings across pond center
+  const bridge = new THREE.Mesh(
+    new THREE.TorusGeometry(2.3, 0.34, 8, 18, Math.PI),
+    redMat,
+  );
+  bridge.position.set(0, 0.02, 0);
+  bridge.rotation.y = Math.PI / 2;
+  bridge.scale.set(1.2, 0.52, 2.2);
+  group.add(bridge);
+
+  const railGeo = new THREE.TorusGeometry(2.35, 0.075, 6, 16, Math.PI);
+  [-0.78, 0.78].forEach((rx) => {
+    const rail = new THREE.Mesh(railGeo, redMat);
+    rail.position.set(rx, 0.52, 0);
+    rail.rotation.y = Math.PI / 2;
+    rail.scale.set(1.2, 0.52, 1);
+    group.add(rail);
+  });
+
+  // Lily pads
+  [
+    [-2.4, -1.0],
+    [2.6, 0.9],
+    [-1.4, 1.5],
+  ].forEach(([lx, lz]) => {
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 12), lilyMat);
+    pad.position.set(lx, 0.29, lz);
+    group.add(pad);
+  });
+
+  // Animated swimming Koi silhouettes
+  const koiColors = [0xf97316, 0xffffff, 0xef4444];
+  const koiList: { mesh: THREE.Mesh; radiusX: number; radiusZ: number; speed: number; phase: number }[] = [];
+  for (let i = 0; i < 3; i++) {
+    const koi = new THREE.Mesh(
+      new THREE.ConeGeometry(0.18, 0.68, 8),
+      new THREE.MeshStandardMaterial({ color: koiColors[i], roughness: 0.35 }),
+    );
+    koi.rotation.x = Math.PI / 2;
+    koi.position.set(2.0, 0.28, 0);
+    group.add(koi);
+    koiList.push({
+      mesh: koi,
+      radiusX: 2.8 + i * 0.55,
+      radiusZ: 1.45 + i * 0.3,
+      speed: 0.45 + i * 0.14,
+      phase: i * 2.1,
+    });
+  }
+  group.userData.koiList = koiList;
+  return group;
+}
+
+/**
+ * Adds a chunky multi-part wooden boardwalk pier jutting out into the ocean.
+ */
+export function createHarborPierGroup(woodTex: THREE.CanvasTexture): THREE.Group {
+  const group = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: woodTex,
+    color: 0xffffff,
+    roughness: 0.72,
+  });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+
+  const deck = new THREE.Mesh(new RoundedBoxGeometry(3.4, 0.3, 6.2, 1, 0.04), woodMat);
+  deck.position.y = 0.2;
+  group.add(deck);
+
+  [-1.4, 1.4].forEach((px) => {
+    [-2.4, 0, 2.4].forEach((pz) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.8, 8), postMat);
+      post.position.set(px, -0.55, pz);
+      group.add(post);
+    });
+  });
+
+  return group;
+}

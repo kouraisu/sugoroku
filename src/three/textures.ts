@@ -541,3 +541,157 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Lush sunlit Edo garden moss & subtle grass texture for 大江戸リゾート島.
+ */
+export function createEdoGroundTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#5D9B46';
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft mossy patches & warm sunlit lawn bands
+  const patches = [
+    { x: 40, y: 50, r: 58, c: '#6AA84F' },
+    { x: 180, y: 40, r: 64, c: '#4E8B3A' },
+    { x: 120, y: 160, r: 72, c: '#72B052' },
+    { x: 220, y: 210, r: 52, c: '#4E8B3A' },
+    { x: 30, y: 210, r: 46, c: '#6BA750' },
+  ];
+  for (const p of patches) {
+    ctx.fillStyle = p.c;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Scattered fallen pink sakura petals
+  for (let i = 0; i < 36; i++) {
+    const px = (i * 67 + 19) % size;
+    const py = (i * 113 + 31) % size;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(251, 207, 232, 0.85)' : 'rgba(249, 168, 212, 0.7)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, 3.6, 2.2, (i % 6) * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle grass tufts
+  ctx.strokeStyle = 'rgba(30, 70, 25, 0.25)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 32; i++) {
+    const gx = (i * 89 + 14) % size;
+    const gy = (i * 53 + 22) % size;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx - 3, gy - 7);
+    ctx.moveTo(gx + 3, gy);
+    ctx.lineTo(gx + 5, gy - 6);
+    ctx.stroke();
+  }
+
+  const tex = configureColorTexture(new THREE.CanvasTexture(canvas), maxAnisotropy, true);
+  tex.repeat.set(12, 9);
+  return tex;
+}
+
+/**
+ * Traditional Japanese stacked castle stone wall (石垣 / Ishigaki).
+ */
+export function createStoneWallTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, 0, size, size);
+
+  const stoneColors = ['#94A3B8', '#CBD5E1', '#788496', '#A8B3C2', '#8B95A5'];
+  const rows = 5;
+  const rowH = size / rows;
+  for (let r = 0; r < rows; r++) {
+    let x = (r % 2) * -28;
+    let c = 0;
+    while (x < size + 40) {
+      const w = 44 + ((r * 17 + c * 29) % 34);
+      ctx.fillStyle = stoneColors[(r * 3 + c) % stoneColors.length];
+      ctx.beginPath();
+      ctx.roundRect(x + 3, r * rowH + 3, w - 6, rowH - 6, 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      x += w;
+      c++;
+    }
+  }
+
+  const tex = configureColorTexture(new THREE.CanvasTexture(canvas), maxAnisotropy, true);
+  tex.repeat.set(3, 1);
+  return tex;
+}
+
+/**
+ * Traditional dark slate Japanese Kawara roof tiles.
+ */
+export function createKawaraRoofTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let x = 0; x < size; x += 16) {
+    const grad = ctx.createLinearGradient(x, 0, x + 16, 0);
+    grad.addColorStop(0, '#0F172A');
+    grad.addColorStop(0.5, '#334155');
+    grad.addColorStop(1, '#0F172A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, 0, 16, size);
+  }
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < size; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+
+  const tex = configureColorTexture(new THREE.CanvasTexture(canvas), maxAnisotropy, true);
+  tex.repeat.set(3, 2);
+  return tex;
+}
+
+/**
+ * Festive Japanese red-and-white vertical stripe bunting (紅白幕).
+ */
+export function createBuntingTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const stripeW = 32;
+  for (let x = 0; x < size; x += stripeW) {
+    ctx.fillStyle = (x / stripeW) % 2 === 0 ? '#DC2626' : '#FFFBEB';
+    ctx.fillRect(x, 0, stripeW, size);
+  }
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(0, 0, size, 10);
+
+  const tex = configureColorTexture(new THREE.CanvasTexture(canvas), maxAnisotropy, true);
+  tex.repeat.set(2, 1);
+  return tex;
+}
+

@@ -258,10 +258,10 @@ export const MINIGAME_CATALOG: MiniGameMeta[] = [
   {
     id: 'balloon_pump',
     title: '風船割り！ギリギリポンプ',
-    subtitle: '1〜3回ずつ空気を入れてポイントを稼ごう！ただし割った人が総崩れ！',
-    controlsHint: '空気を入れる回数を選択 / 降りる',
+    subtitle: '全員同時に順番で空気を入れてポイントを稼ごう！割った人は0点、生存者はボーナス！',
+    controlsHint: '1〜3回入れる / 降りて確定 (全員参加)',
     category: 'チキンレース',
-    durationLabel: '限界まで',
+    durationLabel: '全員同時バトル',
     scoreUnit: '点',
     higherIsBetter: true,
   },

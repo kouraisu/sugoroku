@@ -90,6 +90,42 @@ class SoundEngine {
       this.playTone(n, idx === notes.length - 1 ? 0.36 : 0.12, 'triangle', 0.14, idx * 0.1);
     });
   }
+
+  playTurnStart() {
+    this.playTone(587, 0.08, 'triangle', 0.09, 0);
+    this.playTone(880, 0.12, 'sine', 0.08, 0.06);
+  }
+
+  playDiceResult(isHigh: boolean) {
+    if (isHigh) {
+      this.playTone(523, 0.09, 'triangle', 0.12, 0);
+      this.playTone(659, 0.09, 'triangle', 0.12, 0.06);
+      this.playTone(1046, 0.22, 'sine', 0.14, 0.12);
+    } else {
+      this.playTone(392, 0.08, 'triangle', 0.11, 0);
+      this.playTone(523, 0.12, 'sine', 0.09, 0.05);
+    }
+  }
+
+  playWarp() {
+    const notes = [330, 440, 587, 784, 1046, 1318];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.12, 'sine', 0.09, idx * 0.045);
+    });
+  }
+
+  playEventFlourish() {
+    this.playTone(135, 0.18, 'triangle', 0.16, 0);
+    this.playTone(523, 0.1, 'triangle', 0.11, 0.08);
+    this.playTone(659, 0.1, 'triangle', 0.11, 0.15);
+    this.playTone(784, 0.2, 'triangle', 0.12, 0.22);
+  }
+
+  playFirework() {
+    this.playTone(95, 0.22, 'triangle', 0.12, 0);
+    this.playTone(1180 + Math.random() * 420, 0.09, 'sine', 0.05, 0.08);
+    this.playTone(1520 + Math.random() * 420, 0.11, 'sine', 0.04, 0.13);
+  }
 }
 
 export const sound = new SoundEngine();

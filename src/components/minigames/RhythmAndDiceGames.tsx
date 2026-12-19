@@ -1,6 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { CHARACTERS } from '../../game/boardData';
+import {
+  applyBalloonPumpAction,
+  BalloonPumpGameState,
+  chooseCpuBalloonAction,
+  createBalloonPumpState,
+  getBalloonFinalScores,
+} from '../../game/rules';
 import { sound } from '../../game/sound';
+import { PlayerState } from '../../game/types';
 import { getDiceEulerForValue } from '../../three/boardLayout';
 import { createCharacterPawnGroup, createDiceAssembly } from '../../three/models';
 import { createContactShadowTexture, createDiceMaterials } from '../../three/textures';
@@ -390,133 +399,368 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
   );
 };
 
-/* 10. 風船割り！ギリギリポンプ (3D) */
-export const BalloonPumpGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
-  const [limit] = useState(() => 14 + Math.floor(Math.random() * 11));
-  const [air, setAir] = useState(0);
-  const [score, setScore] = useState(0);
-  const [status, setStatus] = useState('空気を入れるか、安全に降りるか選ぼう！');
-  const [ended, setEnded] = useState(false);
+/* 10. 風船割り！ギリギリポンプ (全員同時参加3Dバトル) */
+export interface BalloonPumpGameProps {
+  participants: PlayerState[];
+  onFinishAll: (scoresByPlayerId: Record<number, number>) => void;
+}
 
-  const airRef = useRef(0);
-  const endedRef = useRef(false);
-  const pumpAnimRef = useRef(0);
+export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
+  participants,
+  onFinishAll,
+}) => {
+  const [gameState, setGameState] = useState<BalloonPumpGameState>(() =>
+    createBalloonPumpState(participants),
+  );
+  const stateRef = useRef<BalloonPumpGameState>(gameState);
+  stateRef.current = gameState;
 
-  airRef.current = air;
-  endedRef.current = ended;
+  const pumpAnimsRef = useRef<Record<number, number>>({});
+  const finishedSentRef = useRef(false);
+  const finishCbRef = useRef(onFinishAll);
+  finishCbRef.current = onFinishAll;
 
-  const pump = (amount: number) => {
-    if (ended) return;
-    pumpAnimRef.current = 1.0;
-    const nextAir = air + amount;
-    setAir(nextAir);
+  const activeActor = gameState.participants[gameState.turnIndex];
 
-    if (nextAir >= limit) {
-      sound.playFail();
-      setEnded(true);
-      setStatus('バンッ！！風船が割れた！ (10点)');
-      setTimeout(() => onFinish(10), 1100);
-      return;
-    }
+  const handleAction = useCallback(
+    (playerId: number, action: { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' }) => {
+      setGameState((prev) => {
+        if (prev.ended) return prev;
+        const next = applyBalloonPumpAction(prev, playerId, action);
+        if (next === prev) return prev;
 
-    sound.playStep();
-    const nextScore = score + amount * 12;
-    setScore(nextScore);
+        if (action.type === 'pump') {
+          pumpAnimsRef.current[playerId] = 1.0;
+          if (next.poppedByPlayerId !== null) {
+            sound.playFail();
+          } else {
+            sound.playStep();
+          }
+        } else {
+          sound.playCoin();
+        }
+        return next;
+      });
+    },
+    [],
+  );
 
-    const cpuPump = Math.random() < 0.5 ? 1 : 2;
-    const afterCpu = nextAir + cpuPump;
-    if (afterCpu >= limit) {
-      sound.playSuccess();
-      setEnded(true);
-      setStatus('ライバルのターンで破裂！大勝利ボーナス +40点！');
-      setTimeout(() => onFinish(nextScore + 40), 1100);
-    } else {
-      setAir(afterCpu);
-      setStatus(`あなたは+${amount}、ライバルは+${cpuPump}空気を入れた！まだ耐えてる…`);
-    }
-  };
+  // Trigger final callback cleanly after brief burst/cashout reveal
+  useEffect(() => {
+    if (!gameState.ended || finishedSentRef.current) return;
+    finishedSentRef.current = true;
+    const timer = window.setTimeout(() => {
+      finishCbRef.current(getBalloonFinalScores(stateRef.current));
+    }, 1350);
+    return () => clearTimeout(timer);
+  }, [gameState.ended]);
 
-  const cashOut = () => {
-    if (ended) return;
-    sound.playCoin();
-    setEnded(true);
-    setStatus(`安全に降りた！ ${score}点 確定！`);
-    setTimeout(() => onFinish(score), 900);
-  };
+  // Automatic CPU turn orchestration around the shared 3D balloon
+  useEffect(() => {
+    if (gameState.ended) return;
+    const actor = gameState.participants[gameState.turnIndex];
+    if (!actor || !actor.isCpu || actor.status !== 'active') return;
+
+    const timer = window.setTimeout(() => {
+      const action = chooseCpuBalloonAction(stateRef.current, actor.playerId);
+      handleAction(actor.playerId, action);
+    }, 620);
+    return () => clearTimeout(timer);
+  }, [gameState.ended, gameState.turnIndex, gameState.air, gameState.participants, handleAction]);
+
+  // Keyboard shortcuts for active human player (1/2/3 to pump, Space to cash out)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cur = stateRef.current;
+      if (cur.ended) return;
+      const actor = cur.participants[cur.turnIndex];
+      if (!actor || actor.isCpu || actor.status !== 'active') return;
+
+      if (e.code === 'Digit1' || e.code === 'Numpad1') {
+        e.preventDefault();
+        handleAction(actor.playerId, { type: 'pump', amount: 1 });
+      } else if (e.code === 'Digit2' || e.code === 'Numpad2') {
+        e.preventDefault();
+        handleAction(actor.playerId, { type: 'pump', amount: 2 });
+      } else if (e.code === 'Digit3' || e.code === 'Numpad3') {
+        e.preventDefault();
+        handleAction(actor.playerId, { type: 'pump', amount: 3 });
+      } else if (e.code === 'Space' && actor.score > 0) {
+        e.preventDefault();
+        handleAction(actor.playerId, { type: 'cash_out' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleAction]);
+
+  const canHumanAct = Boolean(!gameState.ended && activeActor && !activeActor.isCpu);
 
   return (
-    <div className="flex flex-col items-center gap-3 py-1 select-none">
-      <div className="flex items-center justify-between w-full max-w-xl text-sm font-bold px-1">
-        <span>膨らみ: <span className="font-num">{air}</span> ポンプ</span>
-        <span className="text-[#1F2421]">{status}</span>
-        <span>確保中: <span className="font-num text-xl text-[#2E7D5B]">{score}</span>点</span>
+    <div className="flex flex-col items-center gap-2.5 py-1 select-none">
+      {/* Top Status Strip */}
+      <div className="flex items-center justify-between gap-2 w-full max-w-2xl text-xs sm:text-sm font-bold px-1">
+        <span className="shrink-0">
+          合計膨らみ: <span className="font-num text-base text-[#D9381E]">{gameState.air}</span>
+        </span>
+        <span className="text-center text-[#1F2421] truncate">{gameState.statusText}</span>
+        <span className="shrink-0 text-[#2E7D5B]">
+          参加: <span className="font-num">{gameState.participants.length}</span>人
+        </span>
       </div>
 
+      {/* Live Participant Status Cards */}
+      <div
+        data-testid="balloon-participants"
+        className={`grid gap-2 w-full max-w-2xl ${
+          gameState.participants.length === 2
+            ? 'grid-cols-2'
+            : gameState.participants.length === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-2 sm:grid-cols-4'
+        }`}
+      >
+        {gameState.participants.map((p, idx) => {
+          const meta = CHARACTERS[p.characterId];
+          const isTurn = !gameState.ended && idx === gameState.turnIndex && p.status === 'active';
+          return (
+            <div
+              key={p.playerId}
+              className={`flex items-center justify-between rounded-xl border-2 px-2.5 py-1.5 transition-colors ${
+                p.status === 'busted'
+                  ? 'border-[#C93B2B] bg-[#FCECEC]'
+                  : p.status === 'cashed_out'
+                    ? 'border-[#2E7D5B] bg-[#E8F3EE]'
+                    : isTurn
+                      ? 'border-[#D99B26] bg-[#FEF6E4] shadow-sm'
+                      : 'border-[#1F2421]/15 bg-white'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: meta.color }}
+                  />
+                  <span className="truncate text-xs font-black text-[#1F2421]">
+                    {p.name}
+                  </span>
+                </div>
+                <div className="text-[11px] font-bold text-[#57605A]">
+                  {p.status === 'busted'
+                    ? '破裂 0点'
+                    : p.status === 'cashed_out'
+                      ? '安全確保'
+                      : isTurn
+                        ? p.isCpu
+                          ? 'CPU思考中'
+                          : 'あなたの番'
+                        : '待機中'}
+                </div>
+              </div>
+              <div className="font-num text-sm font-black text-[#1F2421] pl-1 shrink-0">
+                {p.score}点
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 3D Shared Balloon Arena */}
       <MiniGame3DStage
-        ariaLabel="3D風船ポンプステージ"
+        ariaLabel="3D全員参加風船ポンプステージ"
         skyHex={0xe0f2fe}
-        className="h-52 sm:h-56 w-full max-w-xl"
+        className="h-52 sm:h-56 w-full max-w-2xl"
         onSetup={({ scene, camera, track }) => {
-          camera.position.set(0, 3.0, 6.4);
-          camera.lookAt(0, 1.3, 0);
+          camera.position.set(0, 3.6, 7.8);
+          camera.lookAt(0, 1.35, 0);
 
           const podiumMat = track(new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.65 }));
-          const podium = new THREE.Mesh(track(new THREE.CylinderGeometry(3.8, 4.1, 0.32, 28)), podiumMat);
-          podium.position.y = -0.16;
+          const podium = new THREE.Mesh(track(new THREE.CylinderGeometry(4.8, 5.2, 0.34, 32)), podiumMat);
+          podium.position.y = -0.17;
           podium.receiveShadow = true;
           scene.add(podium);
 
-          // Flanking Player & Rival 3D Toy Pawns
+          const centerPadMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }));
+          const centerPad = new THREE.Mesh(track(new THREE.CylinderGeometry(1.15, 1.3, 0.14, 24)), centerPadMat);
+          centerPad.position.set(0, 0.07, -0.35);
+          scene.add(centerPad);
+
           const shadowTex = track(createContactShadowTexture());
-          const pPawn = createCharacterPawnGroup('kitsune', '#D9381E', shadowTex);
-          pPawn.position.set(-2.3, 0, 0.4);
-          pPawn.rotation.y = 0.45;
-          const rPawn = createCharacterPawnGroup('tanuki', '#B46218', shadowTex);
-          rPawn.position.set(2.3, 0, 0.4);
-          rPawn.rotation.y = -0.45;
-          scene.add(pPawn, rPawn);
+          const count = participants.length;
+          const arcAngles =
+            count === 2
+              ? [-0.72, 0.72]
+              : count === 3
+                ? [-0.95, 0, 0.95]
+                : [-1.15, -0.38, 0.38, 1.15];
 
-          // 3D Air Pump Cylinder & Piston
-          const pumpBodyMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 }));
+          const actorRigs: {
+            playerId: number;
+            pawn: THREE.Group;
+            piston: THREE.Group;
+            baseZ: number;
+            baseX: number;
+          }[] = [];
+
+          const pumpGeo = track(new THREE.CylinderGeometry(0.22, 0.25, 0.92, 14));
+          const rodGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 0.65, 8));
+          const barGeo = track(new THREE.BoxGeometry(0.56, 0.1, 0.1));
           const handleMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 }));
-          const pumpBody = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.32, 1.1, 14)), pumpBodyMat);
-          pumpBody.position.set(-1.1, 0.55, 0);
-          const piston = new THREE.Group();
-          const rod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8)), handleMat);
-          const tBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.7, 0.12, 0.12)), handleMat);
-          tBar.position.y = 0.4;
-          piston.add(rod, tBar);
-          piston.position.set(-1.1, 1.25, 0);
-          scene.add(pumpBody, piston);
+          const hoseMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }));
 
-          // Glossy 3D Red Balloon
+          participants.forEach((p, idx) => {
+            const char = CHARACTERS[p.characterId];
+            const ang = arcAngles[idx] ?? 0;
+            const radiusPawn = count >= 4 ? 3.35 : 2.9;
+            const px = Math.sin(ang) * radiusPawn;
+            const pz = Math.cos(ang) * 1.55 + 0.15;
+
+            const pawn = createCharacterPawnGroup(p.characterId, char.color, shadowTex);
+            pawn.position.set(px, 0, pz);
+            pawn.rotation.y = Math.atan2(-px, -0.35 - pz);
+            scene.add(pawn);
+
+            // Individual colored 3D pump in front of each player
+            const pumpX = px * 0.64;
+            const pumpZ = pz * 0.55 - 0.15;
+            const pumpMat = track(
+              new THREE.MeshStandardMaterial({ color: new THREE.Color(char.color), roughness: 0.38 }),
+            );
+            const pumpBody = new THREE.Mesh(pumpGeo, pumpMat);
+            pumpBody.position.set(pumpX, 0.46, pumpZ);
+            scene.add(pumpBody);
+
+            const piston = new THREE.Group();
+            const rod = new THREE.Mesh(rodGeo, handleMat);
+            const tBar = new THREE.Mesh(barGeo, handleMat);
+            tBar.position.y = 0.32;
+            piston.add(rod, tBar);
+            piston.position.set(pumpX, 1.02, pumpZ);
+            scene.add(piston);
+
+            // Air hose linking pump to central balloon pedestal
+            const hoseCurve = new THREE.LineCurve3(
+              new THREE.Vector3(pumpX, 0.08, pumpZ),
+              new THREE.Vector3(0, 0.1, -0.35),
+            );
+            const hoseGeo = track(new THREE.TubeGeometry(hoseCurve, 6, 0.045, 6, false));
+            const hose = new THREE.Mesh(hoseGeo, hoseMat);
+            scene.add(hose);
+
+            actorRigs.push({
+              playerId: p.id,
+              pawn,
+              piston,
+              baseX: px,
+              baseZ: pz,
+            });
+          });
+
+          // Glowing golden ring highlighting current active player
+          const turnRingMat = track(
+            new THREE.MeshStandardMaterial({
+              color: 0xfacc15,
+              emissive: 0xf59e0b,
+              emissiveIntensity: 0.85,
+            }),
+          );
+          const turnRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.68, 0.07, 8, 24)), turnRingMat);
+          turnRing.rotation.x = Math.PI / 2;
+          scene.add(turnRing);
+
+          // Central Glossy Giant 3D Balloon
           const balloonMat = track(
             new THREE.MeshPhysicalMaterial({
               color: 0xef4444,
-              roughness: 0.18,
+              roughness: 0.16,
               clearcoat: 1.0,
             }),
           );
-          const balloon = new THREE.Mesh(track(new THREE.SphereGeometry(0.62, 24, 20)), balloonMat);
-          balloon.position.set(0, 1.65, 0);
+          const balloon = new THREE.Mesh(track(new THREE.SphereGeometry(0.68, 24, 20)), balloonMat);
+          balloon.position.set(0, 1.65, -0.35);
           scene.add(balloon);
+
+          // Popped balloon confetti shards
+          const shardMat = track(new THREE.MeshStandardMaterial({ color: 0xf87171, roughness: 0.4 }));
+          const shardGeo = track(new THREE.OctahedronGeometry(0.18, 0));
+          const shards: { mesh: THREE.Mesh; vx: number; vy: number; vz: number }[] = [];
+          for (let i = 0; i < 10; i++) {
+            const m = new THREE.Mesh(shardGeo, shardMat);
+            m.visible = false;
+            m.position.set(0, 2.0, -0.35);
+            scene.add(m);
+            const a = (i / 10) * Math.PI * 2;
+            shards.push({
+              mesh: m,
+              vx: Math.cos(a) * 4.5,
+              vy: 3.0 + (i % 3) * 1.2,
+              vz: Math.sin(a) * 4.5,
+            });
+          }
+          let burstElapsed = 0;
 
           return {
             onFrame: (dt, elapsed) => {
-              pumpAnimRef.current = Math.max(0, pumpAnimRef.current - dt * 5);
-              piston.position.y = 1.3 - Math.sin(pumpAnimRef.current * Math.PI) * 0.48;
+              const cur = stateRef.current;
+              const curActor = cur.participants[cur.turnIndex];
 
-              const ratio = Math.min(1.1, airRef.current / limit);
-              const popped = endedRef.current && airRef.current >= limit;
+              if (!cur.ended && curActor) {
+                const rig = actorRigs.find((r) => r.playerId === curActor.playerId);
+                if (rig) {
+                  turnRing.visible = true;
+                  turnRing.position.set(rig.baseX, 0.05, rig.baseZ);
+                  const pulse = 1 + Math.sin(elapsed * 7) * 0.08;
+                  turnRing.scale.set(pulse, pulse, 1);
+                }
+              } else {
+                turnRing.visible = false;
+              }
+
+              // Animate every participant's pump piston & pawn pose
+              for (const rig of actorRigs) {
+                const pState = cur.participants.find((pp) => pp.playerId === rig.playerId);
+                const anim = Math.max(0, (pumpAnimsRef.current[rig.playerId] ?? 0) - dt * 4.5);
+                pumpAnimsRef.current[rig.playerId] = anim;
+                rig.piston.position.y = 1.05 - Math.sin(anim * Math.PI) * 0.45;
+
+                if (pState?.status === 'busted') {
+                  rig.pawn.rotation.x = THREE.MathUtils.lerp(rig.pawn.rotation.x, -0.65, 1 - Math.exp(-10 * dt));
+                  rig.pawn.position.y = 0;
+                } else if (pState?.status === 'cashed_out') {
+                  rig.pawn.position.y = 0;
+                  rig.pawn.position.z = THREE.MathUtils.lerp(
+                    rig.pawn.position.z,
+                    rig.baseZ + 0.35,
+                    1 - Math.exp(-6 * dt),
+                  );
+                } else if (!cur.ended && curActor?.playerId === rig.playerId) {
+                  rig.pawn.position.y = Math.abs(Math.sin(elapsed * 5)) * 0.14;
+                } else {
+                  rig.pawn.position.y = Math.abs(Math.sin(elapsed * 2 + rig.playerId)) * 0.04;
+                }
+              }
+
+              const ratio = Math.min(1.15, cur.air / cur.limit);
+              const popped = cur.ended && cur.poppedByPlayerId !== null;
 
               if (popped) {
                 balloon.visible = false;
+                burstElapsed += dt;
+                shards.forEach((s) => {
+                  s.mesh.visible = true;
+                  s.mesh.position.x = s.vx * burstElapsed;
+                  s.mesh.position.y = Math.max(0.1, 2.2 + s.vy * burstElapsed - 5.5 * burstElapsed * burstElapsed);
+                  s.mesh.position.z = -0.35 + s.vz * burstElapsed;
+                  s.mesh.rotation.x += dt * 8;
+                  s.mesh.rotation.y += dt * 6;
+                });
               } else {
                 balloon.visible = true;
                 const wobble = ratio > 0.65 ? Math.sin(elapsed * 26) * 0.06 : Math.sin(elapsed * 4) * 0.02;
-                const targetS = 0.85 + ratio * 1.45 + wobble;
+                const targetS = 0.85 + ratio * 1.55 + wobble;
                 balloon.scale.setScalar(THREE.MathUtils.lerp(balloon.scale.x, targetS, 1 - Math.exp(-10 * dt)));
-                balloon.position.y = 1.2 + balloon.scale.y * 0.55;
+                balloon.position.y = 1.25 + balloon.scale.y * 0.58;
                 balloonMat.emissive.setHex(ratio > 0.72 ? 0xdc2626 : 0x000000);
                 balloonMat.emissiveIntensity = ratio > 0.72 ? 0.35 + Math.sin(elapsed * 18) * 0.25 : 0;
               }
@@ -525,25 +769,28 @@ export const BalloonPumpGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
         }}
       />
 
+      {/* Action Buttons for Active Player */}
       <div className="flex flex-wrap items-center justify-center gap-2.5">
         {[1, 2, 3].map((n) => (
           <button
             key={n}
             type="button"
-            disabled={ended}
-            onClick={() => pump(n)}
-            className="rounded-xl bg-[#D9381E] px-4 py-2.5 font-display text-sm font-black text-white hover:bg-[#C02E16] disabled:opacity-50"
+            disabled={!canHumanAct}
+            onClick={() =>
+              activeActor && handleAction(activeActor.playerId, { type: 'pump', amount: n as 1 | 2 | 3 })
+            }
+            className="rounded-xl bg-[#D9381E] px-4 py-2.5 font-display text-sm font-black text-white shadow-sm hover:bg-[#C02E16] disabled:opacity-45"
           >
             +{n}回 入れる
           </button>
         ))}
         <button
           type="button"
-          disabled={ended || score === 0}
-          onClick={cashOut}
-          className="rounded-xl border-2 border-[#2E7D5B] bg-[#E8F3EE] px-4 py-2.5 font-display text-sm font-black text-[#1B5E42] hover:bg-[#D5EBE1] disabled:opacity-50"
+          disabled={!canHumanAct || (activeActor?.score ?? 0) === 0}
+          onClick={() => activeActor && handleAction(activeActor.playerId, { type: 'cash_out' })}
+          className="rounded-xl border-2 border-[#2E7D5B] bg-[#E8F3EE] px-4 py-2.5 font-display text-sm font-black text-[#1B5E42] hover:bg-[#D5EBE1] disabled:opacity-45"
         >
-          降りて確定 ({score}点)
+          降りて確定 ({activeActor?.score ?? 0}点)
         </button>
       </div>
     </div>

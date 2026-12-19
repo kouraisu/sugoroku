@@ -4,13 +4,30 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHARACTERS, CHARACTER_ORDER } from '../game/boardData';
 import { BoardCourse, GameScreenState, PlayerState, TurnPhase } from '../game/types';
+import { BoardBannerEvent } from './BoardBannerFX';
+import { sound } from '../game/sound';
 import {
   buildWorldTileMap,
   getDiceEulerForValue,
   getPawnSlotOffset,
-  isElevatedBridgeTile,
+  isShrineCliffTile,
+  isSkybridgeTile,
   tileToWorld,
 } from '../three/boardLayout';
+import {
+  createBeachParasolGroup,
+  createEdoCastleKeepGroup,
+  createFiveStoryPagodaGroup,
+  createHarborPierGroup,
+  createKoiPondGroup,
+  createMachiyaHouseGroup,
+  createOnsenBathGroup,
+  createShrineHallGroup,
+  createSkyDome,
+  createStoneLanternGroup,
+  createTropicalPoolGroup,
+  createYaguraTowerGroup,
+} from '../three/landmarks';
 import {
   createCharacterPawnGroup,
   createCloudGroup,
@@ -27,12 +44,17 @@ import {
   createToriiWarpGroup,
 } from '../three/models';
 import {
+  WII_TILE_PALETTE,
   createBumpNoiseTexture,
+  createBuntingTexture,
   createCheckeredTexture,
   createCobblePathTexture,
   createContactShadowTexture,
   createDiceMaterials,
+  createEdoGroundTexture,
   createGrassTexture,
+  createKawaraRoofTexture,
+  createStoneWallTexture,
   createTileCapTexture,
   createWaterRippleTexture,
   createWoodBoardTexture,
@@ -49,6 +71,7 @@ interface Sugoroku3DViewportProps {
   diceValues: number[];
   cameraMode: CameraViewMode;
   isModalBlocking: boolean;
+  fxEvent?: BoardBannerEvent | null;
   onDiceClick?: () => void;
 }
 
@@ -88,6 +111,27 @@ interface ParticleSlot {
   life: number;
   maxLife: number;
   color: THREE.Color;
+  gravity: number;
+  baseScale: number;
+}
+
+interface ShockwaveSlot {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  active: boolean;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+}
+
+interface AmbientMote {
+  x: number;
+  y: number;
+  z: number;
+  speedY: number;
+  driftPhase: number;
+  rotSpeed: number;
+  scale: number;
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -114,6 +158,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
   diceValues,
   cameraMode,
   isModalBlocking,
+  fxEvent,
   onDiceClick,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -128,6 +173,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     diceValues,
     cameraMode,
     isModalBlocking,
+    fxEvent,
     onDiceClick,
   });
   propsRef.current = {
@@ -139,10 +185,12 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     diceValues,
     cameraMode,
     isModalBlocking,
+    fxEvent,
     onDiceClick,
   };
 
-  // Trigger rebuild of 3D course tiles/landmarks when course.id changes
+  // Trigger rebuild of 3D course tiles/landmarks only when course.id actually changes
+  const builtCourseIdRef = useRef<string>(course.id);
   const rebuildCourseRef = useRef<((nextCourse: BoardCourse) => void) | null>(null);
   const resumeLoopRef = useRef<(() => void) | null>(null);
   const manualOrbitRef = useRef<boolean>(false);
@@ -158,7 +206,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
   }, [cameraMode, currentPlayerIndex, screenState]);
 
   useEffect(() => {
-    rebuildCourseRef.current?.(course);
+    if (builtCourseIdRef.current !== course.id) {
+      builtCourseIdRef.current = course.id;
+      rebuildCourseRef.current?.(course);
+    }
   }, [course]);
 
   useEffect(() => {
@@ -176,11 +227,11 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0xbce6ff, 80, 220);
+    scene.background = new THREE.Color(0x6ec6ff);
+    scene.fog = new THREE.Fog(0xdaf3ff, 90, 250);
 
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 360);
-    camera.position.set(0, 32, 38);
+    const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 420);
+    camera.position.set(0, 32, 42);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -245,6 +296,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
 
     // Shared procedural textures
     const grassTex = createGrassTexture(maxAniso);
+    const edoGroundTex = createEdoGroundTexture(maxAniso);
+    const stoneWallTex = createStoneWallTexture(maxAniso);
+    const kawaraRoofTex = createKawaraRoofTexture(maxAniso);
+    const buntingTex = createBuntingTexture(maxAniso);
     const cobbleTex = createCobblePathTexture(maxAniso);
     const waterTex = createWaterRippleTexture(maxAniso);
     const woodTex = createWoodBoardTexture(maxAniso);
@@ -252,116 +307,83 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     const bumpTex = createBumpNoiseTexture(maxAniso);
     const shadowTex = createContactShadowTexture();
 
-    // Extended Resort Ocean & Sculpted Massive Island Base
-    const oceanGeo = new THREE.CircleGeometry(220, 56);
+    // Extended Resort Ocean & Sculpted Massive Natural Island Base (no boxy frame!)
+    const oceanGeo = new THREE.CircleGeometry(260, 56);
     const oceanMat = new THREE.MeshStandardMaterial({
       map: waterTex,
       color: 0xffffff,
-      roughness: 0.22,
-      metalness: 0.14,
+      roughness: 0.2,
+      metalness: 0.16,
     });
     const ocean = new THREE.Mesh(oceanGeo, oceanMat);
     ocean.rotation.x = -Math.PI / 2;
-    ocean.position.y = -2.1;
+    ocean.position.y = -2.4;
     ocean.receiveShadow = true;
     scene.add(ocean);
 
-    // White coastal surf foam ring around the huge island
+    // Animated layered coastal surf foam ring around the sculpted island
     const foamMat = new THREE.MeshStandardMaterial({
       color: 0xe0f2fe,
-      roughness: 0.55,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.85,
     });
-    const foamRing = new THREE.Mesh(new THREE.RingGeometry(48.8, 51.4, 56), foamMat);
+    const foamRing = new THREE.Mesh(new THREE.RingGeometry(47.2, 51.8, 56), foamMat);
     foamRing.rotation.x = -Math.PI / 2;
-    foamRing.position.y = -2.06;
-    foamRing.scale.set(1.06, 0.72, 1);
+    foamRing.position.y = -2.35;
+    foamRing.scale.set(1.08, 0.72, 1);
     scene.add(foamRing);
 
-    // Sandy beach rim ring
+    // Tapered underwater rocky shelf plunging into ocean
+    const cliffMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.92,
+      ...(isSoftwareGl ? {} : { bumpMap: bumpTex, bumpScale: 0.08 }),
+    });
+    const islandCliff = new THREE.Mesh(new THREE.CylinderGeometry(45.5, 50.0, 2.2, 48), cliffMat);
+    islandCliff.position.y = -2.0;
+    islandCliff.scale.set(1.07, 1, 0.71);
+    scene.add(islandCliff);
+
+    // Golden sandy beach apron
     const beachMat = new THREE.MeshStandardMaterial({
       color: 0xfde68a,
-      roughness: 0.85,
-      bumpMap: bumpTex,
-      bumpScale: 0.06,
+      roughness: 0.86,
+      ...(isSoftwareGl ? {} : { bumpMap: bumpTex, bumpScale: 0.06 }),
     });
-    const beachBase = new THREE.Mesh(new THREE.CylinderGeometry(45.0, 49.0, 1.6, 56), beachMat);
-    beachBase.position.y = -1.35;
-    beachBase.scale.set(1.06, 1, 0.70);
+    const beachBase = new THREE.Mesh(new THREE.CylinderGeometry(44.2, 47.4, 1.35, 56), beachMat);
+    beachBase.position.y = -1.15;
+    beachBase.scale.set(1.07, 1, 0.70);
     beachBase.receiveShadow = true;
     scene.add(beachBase);
 
-    // Lush Grassy Island Plateau (76 x 50 board lawn)
+    // Lush Top Island Plateau (texture swaps dynamically per course!)
     const grassMat = new THREE.MeshStandardMaterial({
       map: grassTex,
-      bumpMap: bumpTex,
-      bumpScale: 0.03,
+      ...(isSoftwareGl ? {} : { bumpMap: bumpTex, bumpScale: 0.03 }),
       color: 0xffffff,
-      roughness: 0.86,
+      roughness: 0.84,
     });
-    const islandTop = new THREE.Mesh(new THREE.CylinderGeometry(42.0, 44.2, 1.1, 56), grassMat);
-    islandTop.position.y = -0.55;
-    islandTop.scale.set(1.05, 1, 0.69);
+    const islandTop = new THREE.Mesh(new THREE.CylinderGeometry(41.8, 44.0, 1.05, 56), grassMat);
+    islandTop.position.y = -0.52;
+    islandTop.scale.set(1.06, 1, 0.69);
     islandTop.receiveShadow = true;
     scene.add(islandTop);
 
-    // Decorative outer wooden resort boardwalk border frame with corner lantern posts
-    const woodMat = new THREE.MeshStandardMaterial({
-      map: woodTex,
-      color: 0xffffff,
-      roughness: 0.52,
-      metalness: 0.04,
-    });
-    const boardDeck = new THREE.Group();
-    const borderRails: [number, number, number, number][] = [
-      [0, -25.8, 79.6, 1.0],
-      [0, 25.8, 79.6, 1.0],
-      [-39.4, 0, 1.0, 52.4],
-      [39.4, 0, 1.0, 52.4],
-    ];
-    for (const [bx, bz, bw, bd] of borderRails) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.28, bd), woodMat);
-      rail.position.set(bx, 0.05, bz);
-      rail.receiveShadow = true;
-      boardDeck.add(rail);
-    }
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 });
-    const cornerGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.55,
-      roughness: 0.3,
-    });
-    [
-      [-39.4, -25.8],
-      [39.4, -25.8],
-      [-39.4, 25.8],
-      [39.4, 25.8],
-      [0, -25.8],
-      [0, 25.8],
-    ].forEach(([px, pz]) => {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.4, 10), postMat);
-      p.position.set(px, 0.7, pz);
-      boardDeck.add(p);
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), cornerGlowMat);
-      orb.position.set(px, 1.52, pz);
-      boardDeck.add(orb);
-    });
-    scene.add(boardDeck);
-
-    // Coastal Cliff Rocks ringing shoreline (InstancedMesh)
-    const rockCount = 32;
-    const rockGeo = new THREE.DodecahedronGeometry(1.15, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    // Coastal Cliff Boulders ringing shoreline (InstancedMesh)
+    const rockCount = 36;
+    const rockGeo = new THREE.DodecahedronGeometry(1.25, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
     const rocksMesh = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     const rockTint = new THREE.Color();
     for (let i = 0; i < rockCount; i++) {
-      const angle = (i / rockCount) * Math.PI * 2 + 0.12;
-      const rx = 46.8 + (i % 3) * 1.4;
-      const rz = 32.0 + (i % 2) * 1.6;
-      const s = 0.8 + ((i * 17) % 45) / 100;
-      _dummy.position.set(Math.cos(angle) * rx, -1.25 + s * 0.25, Math.sin(angle) * rz);
+      const angle = (i / rockCount) * Math.PI * 2 + 0.14;
+      const rx = 46.8 + (i % 3) * 1.6;
+      const rz = 31.8 + (i % 2) * 1.8;
+      const s = 0.85 + ((i * 17) % 55) / 100;
+      _dummy.position.set(Math.cos(angle) * rx, -1.6 + s * 0.4, Math.sin(angle) * rz);
       _dummy.rotation.set(i * 0.5, angle, i * 0.3);
-      _dummy.scale.set(s * 1.4, s * 0.85, s * 1.2);
+      _dummy.scale.set(s * 1.5, s * 0.95, s * 1.25);
       _dummy.updateMatrix();
       rocksMesh.setMatrixAt(i, _dummy.matrix);
       rockTint.setHex(i % 2 === 0 ? 0x64748b : 0x94a3b8);
@@ -371,263 +393,775 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     if (rocksMesh.instanceColor) rocksMesh.instanceColor.needsUpdate = true;
     scene.add(rocksMesh);
 
-    // Sky Backdrop: drifting clouds & cheerful dual hot-air balloons
+    // Sky Backdrop: drifting clouds & cheerful dual hot-air balloons + sailboats
     const skyPropsGroup = new THREE.Group();
     scene.add(skyPropsGroup);
     const clouds: { group: THREE.Group; baseX: number; speed: number; y: number; z: number }[] = [];
     const cloudCoords: [number, number, number, number][] = [
-      [-55, 20, -40, 2.0],
-      [-20, 23, -46, 2.4],
-      [18, 19, -42, 1.8],
-      [52, 22, -32, 2.1],
-      [-58, 17, 10, 1.6],
-      [58, 18, 14, 1.7],
+      [-60, 22, -46, 2.2],
+      [-22, 26, -54, 2.5],
+      [18, 21, -48, 2.0],
+      [56, 24, -36, 2.3],
+      [-64, 18, 12, 1.8],
+      [62, 19, 16, 1.9],
     ];
     for (const [cx, cy, cz, cs] of cloudCoords) {
       const c = createCloudGroup();
       c.position.set(cx, cy, cz);
       c.scale.setScalar(cs);
       skyPropsGroup.add(c);
-      clouds.push({ group: c, baseX: cx, speed: 0.45 + (Math.abs(cx) % 0.4), y: cy, z: cz });
+      clouds.push({ group: c, baseX: cx, speed: 0.42 + (Math.abs(cx) % 0.35), y: cy, z: cz });
     }
 
     const balloon1 = createHotAirBalloonGroup(0xf43f5e);
-    balloon1.position.set(-34, 12.5, -28);
-    balloon1.scale.setScalar(1.3);
+    balloon1.position.set(-36, 13.5, -30);
+    balloon1.scale.setScalar(1.35);
     skyPropsGroup.add(balloon1);
 
     const balloon2 = createHotAirBalloonGroup(0x0ea5e9);
-    balloon2.position.set(36, 14.0, -24);
-    balloon2.scale.setScalar(1.15);
+    balloon2.position.set(38, 15.0, -26);
+    balloon2.scale.setScalar(1.2);
     skyPropsGroup.add(balloon2);
-
-    // Iconic Wii Party U Resort Landmarks around the huge island
-    const ferrisWheel = createFerrisWheelGroup();
-    ferrisWheel.position.set(22, 0, -28.5);
-    ferrisWheel.rotation.y = -0.35;
-    skyPropsGroup.add(ferrisWheel);
-
-    const lighthouse = createLighthouseGroup();
-    lighthouse.position.set(-42, -0.4, -22);
-    skyPropsGroup.add(lighthouse);
-
-    const fountain = createFountainGroup();
-    fountain.position.set(1.5, 0, -4.2);
-    skyPropsGroup.add(fountain);
-
-    // Cobblestone plaza pad & seasonal flowerbeds anchoring the central fountain
-    const plazaMat = new THREE.MeshStandardMaterial({ map: cobbleTex, color: 0xfef3c7, roughness: 0.78 });
-    const plazaPad = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.7, 0.14, 28), plazaMat);
-    plazaPad.position.set(1.5, 0.03, -4.2);
-    plazaPad.receiveShadow = true;
-    skyPropsGroup.add(plazaPad);
-    const flowerColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xfb923c];
-    const flowerGeo = new THREE.SphereGeometry(0.32, 10, 8);
-    const planterGeo = new THREE.CylinderGeometry(0.65, 0.72, 0.25, 12);
-    const planterMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const fx = 1.5 + Math.cos(a) * 3.45;
-      const fz = -4.2 + Math.sin(a) * 3.45;
-      const planter = new THREE.Mesh(planterGeo, planterMat);
-      planter.position.set(fx, 0.16, fz);
-      const bloom = new THREE.Mesh(
-        flowerGeo,
-        new THREE.MeshStandardMaterial({ color: flowerColors[i], roughness: 0.55 }),
-      );
-      bloom.position.set(fx, 0.4, fz);
-      bloom.scale.set(1.35, 0.75, 1.35);
-      skyPropsGroup.add(planter, bloom);
-    }
 
     const sailboat1 = createSailboatGroup(0xef4444);
     const sailboat2 = createSailboatGroup(0xfacc15);
     skyPropsGroup.add(sailboat1, sailboat2);
 
-    // Scenic resort cottages at island outer corners (never overlapping board)
-    const house1 = createResortHouseGroup(0xef4444);
-    house1.position.set(-36, 0, -27.5);
-    house1.rotation.y = 0.45;
-    skyPropsGroup.add(house1);
+    // Distant scenic outer islets to give deep horizon scale
+    const isletGeo = new THREE.CylinderGeometry(7.5, 11.0, 4.2, 14);
+    const isletTopGeo = new THREE.CylinderGeometry(6.8, 7.6, 0.9, 14);
+    const isletRockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+    const isletGrassMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
+    [
+      [-76, -50, 1.2],
+      [78, -56, 1.5],
+      [88, 22, 0.95],
+      [-86, 26, 1.05],
+    ].forEach(([ix, iz, sc]) => {
+      const base = new THREE.Mesh(isletGeo, isletRockMat);
+      base.position.set(ix, -1.6, iz);
+      base.scale.set(sc, sc, sc);
+      const cap = new THREE.Mesh(isletTopGeo, isletGrassMat);
+      cap.position.set(ix, -1.6 + 2.2 * sc, iz);
+      cap.scale.set(sc, sc, sc);
+      skyPropsGroup.add(base, cap);
+    });
 
-    const house2 = createResortHouseGroup(0x2563eb);
-    house2.position.set(37, 0, -26.5);
-    house2.rotation.y = -0.5;
-    skyPropsGroup.add(house2);
-
-    const house3 = createResortHouseGroup(0x10b981);
-    house3.position.set(-41, 0, 12);
-    house3.rotation.y = 1.1;
-    skyPropsGroup.add(house3);
-
-    // Instanced Multi-Tier Trees (trunks + lower wide canopy + upper blossom/pine cap)
-    const treeCount = 42;
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.27, 1.3, 8);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
-    const canopyLowGeo = new THREE.ConeGeometry(1.15, 1.65, 10);
-    const canopyTopGeo = new THREE.ConeGeometry(0.82, 1.45, 10);
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
-
-    const trunksMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const canopyLowMesh = new THREE.InstancedMesh(canopyLowGeo, canopyMat, treeCount);
-    const canopyTopMesh = new THREE.InstancedMesh(canopyTopGeo, canopyMat, treeCount);
-    trunksMesh.castShadow = !isSoftwareGl;
-    canopyLowMesh.castShadow = !isSoftwareGl;
-    canopyTopMesh.castShadow = !isSoftwareGl;
-
-    const paletteTints = [0x16a34a, 0x22c55e, 0x15803d, 0xf472b6];
-    const tmpColor = new THREE.Color();
-    for (let i = 0; i < treeCount; i++) {
-      const angle = (i / treeCount) * Math.PI * 2;
-      const rx = 42.0 + (i % 3) * 1.1;
-      const rz = 27.6 + (i % 2) * 1.2;
-      const tx = Math.cos(angle) * rx;
-      const tz = Math.sin(angle) * rz;
-      // Keep front center & start tile (bottom-left) sightlines clear
-      if ((tz > 22.0 && Math.abs(tx) < 22) || (tz > 14.0 && tx < -24)) {
-        _dummy.scale.set(0, 0, 0);
-        _dummy.updateMatrix();
-        trunksMesh.setMatrixAt(i, _dummy.matrix);
-        canopyLowMesh.setMatrixAt(i, _dummy.matrix);
-        canopyTopMesh.setMatrixAt(i, _dummy.matrix);
-      } else {
-        const s = 0.9 + ((i * 19) % 35) / 100;
-        _dummy.position.set(tx, 0.65 * s, tz);
-        _dummy.rotation.set(0, angle, 0);
-        _dummy.scale.set(s, s, s);
-        _dummy.updateMatrix();
-        trunksMesh.setMatrixAt(i, _dummy.matrix);
-
-        _dummy.position.set(tx, 1.65 * s, tz);
-        _dummy.scale.set(s, s, s);
-        _dummy.updateMatrix();
-        canopyLowMesh.setMatrixAt(i, _dummy.matrix);
-
-        _dummy.position.set(tx, 2.55 * s, tz);
-        _dummy.scale.set(s, s, s);
-        _dummy.updateMatrix();
-        canopyTopMesh.setMatrixAt(i, _dummy.matrix);
-      }
-
-      tmpColor.setHex(i % 5 === 0 ? paletteTints[3] : paletteTints[i % 3]);
-      canopyLowMesh.setColorAt(i, tmpColor);
-      canopyTopMesh.setColorAt(i, tmpColor);
-    }
-    trunksMesh.computeBoundingSphere();
-    canopyLowMesh.computeBoundingSphere();
-    canopyTopMesh.computeBoundingSphere();
-    if (canopyLowMesh.instanceColor) canopyLowMesh.instanceColor.needsUpdate = true;
-    if (canopyTopMesh.instanceColor) canopyTopMesh.instanceColor.needsUpdate = true;
-    scene.add(trunksMesh, canopyLowMesh, canopyTopMesh);
-
-    // Dynamic Course Group (rebuilt on course change)
+    // Dynamic Course Group (completely themed & rebuilt on course change!)
     const courseGroup = new THREE.Group();
     scene.add(courseGroup);
+    const skyDomeHolder = new THREE.Group();
+    scene.add(skyDomeHolder);
+
     const dynamicDisposables: { dispose: () => void }[] = [];
+    let cachedTileMap = new Map<number, ReturnType<typeof tileToWorld>>();
     let animatedLandmarks: {
       starMesh?: THREE.Object3D;
       portalRings: THREE.Object3D[];
       floatingProps: { mesh: THREE.Object3D; baseY: number; phase: number }[];
+      wheelPivot?: THREE.Group;
+      gondolas?: THREE.Group[];
+      beamPivot?: THREE.Group;
+      spout?: THREE.Object3D;
+      floatRing?: THREE.Object3D;
+      steamPuffs: { mesh: THREE.Mesh; baseX: number; baseZ: number; offset: number }[];
+      koiList: { mesh: THREE.Mesh; radiusX: number; radiusZ: number; speed: number; phase: number }[];
     } = {
       portalRings: [],
       floatingProps: [],
+      steamPuffs: [],
+      koiList: [],
     };
 
     const buildCourseGeometry = (activeCourse: BoardCourse) => {
+      const isEdo = activeCourse.id === 'standard';
+
       // Clear & dispose previous course meshes
       while (courseGroup.children.length > 0) {
         courseGroup.remove(courseGroup.children[0]);
       }
+      while (skyDomeHolder.children.length > 0) {
+        const oldSky = skyDomeHolder.children[0] as THREE.Mesh;
+        skyDomeHolder.remove(oldSky);
+        oldSky.geometry?.dispose();
+        const oldMat = oldSky.material as THREE.MeshBasicMaterial | undefined;
+        oldMat?.map?.dispose();
+        oldMat?.dispose();
+      }
       while (dynamicDisposables.length > 0) {
         dynamicDisposables.pop()?.dispose();
       }
-      animatedLandmarks = { portalRings: [], floatingProps: [] };
+      animatedLandmarks = { portalRings: [], floatingProps: [], steamPuffs: [], koiList: [] };
+
+      // Course-matched Sky Dome & Fog
+      skyDomeHolder.add(createSkyDome(activeCourse.id));
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(isEdo ? 0xf5ecd7 : 0xdaf3ff);
+      }
+      // Swap island lawn texture to match map theme!
+      grassMat.map = isEdo ? edoGroundTex : grassTex;
+      grassMat.needsUpdate = true;
 
       const tileMap = buildWorldTileMap(activeCourse);
+      cachedTileMap = tileMap;
 
-      // Textured Cobblestone & Elevated Skybridge Pathways
+      // ----- Sculpted Multi-Tiered Terraces & Theme Landmarks -----
+      if (isEdo) {
+        // 1) Northern Stone-Walled Castle Ridge & Shrine Cliff Terrace (石垣台地)
+        const stoneTerraceMat = new THREE.MeshStandardMaterial({
+          map: stoneWallTex,
+          color: 0xffffff,
+          roughness: 0.85,
+        });
+        const ridgeGrassMat = new THREE.MeshStandardMaterial({
+          map: edoGroundTex,
+          color: 0xffffff,
+          roughness: 0.84,
+        });
+        dynamicDisposables.push(stoneTerraceMat, ridgeGrassMat);
+
+        // North-west to center-east elevated terrace under tiles 27..46 & 53..58 (tiles sit at y=1.15)
+        const terraceBody = new THREE.Mesh(new THREE.BoxGeometry(64, 0.96, 13.5), stoneTerraceMat);
+        terraceBody.position.set(1.5, 0.48, -18.0);
+        terraceBody.receiveShadow = true;
+        courseGroup.add(terraceBody);
+        const terraceCap = new THREE.Mesh(new THREE.BoxGeometry(64.4, 0.14, 13.9), ridgeGrassMat);
+        terraceCap.position.set(1.5, 0.98, -18.0);
+        terraceCap.receiveShadow = true;
+        courseGroup.add(terraceCap);
+        dynamicDisposables.push(terraceBody.geometry, terraceCap.geometry);
+
+        // Shrine Cliff upper shelf directly supporting tiles 53..58 (tiles sit at y=1.85)
+        const shrineShelf = new THREE.Mesh(new THREE.BoxGeometry(34, 1.66, 4.6), stoneTerraceMat);
+        shrineShelf.position.set(-9.5, 0.83, -12.7);
+        shrineShelf.castShadow = !isSoftwareGl;
+        courseGroup.add(shrineShelf);
+        const shrineShelfCap = new THREE.Mesh(new THREE.BoxGeometry(34.3, 0.14, 4.9), ridgeGrassMat);
+        shrineShelfCap.position.set(-9.5, 1.66, -12.7);
+        courseGroup.add(shrineShelfCap);
+        dynamicDisposables.push(shrineShelf.geometry, shrineShelfCap.geometry);
+
+        // Grand Goal Castle Summit pedestal under tile 59 (y=2.15) & Castle Keep
+        const castleMound = new THREE.Mesh(new THREE.BoxGeometry(15.5, 1.92, 12.5), stoneTerraceMat);
+        castleMound.position.set(27.5, 0.96, -17.5);
+        castleMound.receiveShadow = true;
+        courseGroup.add(castleMound);
+        dynamicDisposables.push(castleMound.geometry);
+
+        // Towering Edo Castle Keep (天守閣) behind the Goal tile!
+        const castleKeep = createEdoCastleKeepGroup(stoneWallTex, kawaraRoofTex);
+        castleKeep.position.set(27.5, 1.92, -21.2);
+        castleKeep.scale.setScalar(1.08);
+        courseGroup.add(castleKeep);
+
+        // Five-Story Pagoda (五重塔) anchoring the open west-south meadow vista
+        const pagoda = createFiveStoryPagodaGroup(kawaraRoofTex);
+        pagoda.position.set(-15.5, 0, 10.2);
+        pagoda.scale.setScalar(1.22);
+        courseGroup.add(pagoda);
+        // Stone lanterns framing the Pagoda courtyard
+        [
+          [-18.8, 11.4],
+          [-12.2, 11.4],
+          [-15.5, 13.6],
+        ].forEach(([lx, lz]) => {
+          const lantern = createStoneLanternGroup();
+          lantern.position.set(lx, 0, lz);
+          courseGroup.add(lantern);
+        });
+
+        // Central Scenic Koi Pond with Arched Red Bridge & Swimming Koi
+        const koiPond = createKoiPondGroup();
+        koiPond.position.set(-3.8, 0, -7.2);
+        courseGroup.add(koiPond);
+        if (koiPond.userData.koiList) {
+          animatedLandmarks.koiList = koiPond.userData.koiList;
+        }
+
+        // Steaming Outdoor Hot Spring Bath (桜の湯けむり村 / 露天風呂)
+        const onsen = createOnsenBathGroup();
+        onsen.position.set(-22.5, 0, -6.5);
+        onsen.rotation.y = 0.25;
+        courseGroup.add(onsen);
+        if (onsen.userData.steamPuffs) {
+          animatedLandmarks.steamPuffs = onsen.userData.steamPuffs;
+        }
+
+        // Shinto Shrine Hall (本殿) standing behind the northern Shrine Cliff route
+        const shrine = createShrineHallGroup(kawaraRoofTex);
+        shrine.position.set(-3.5, 1.15, -23.6);
+        shrine.scale.setScalar(1.18);
+        courseGroup.add(shrine);
+
+        // Edo Machiya Townhouses lining 海辺のにぎわい商店街 (south harbor!)
+        [
+          { x: 4.5, z: 24.4, ry: Math.PI, noren: 0x1d4ed8 },
+          { x: 13.5, z: 23.6, ry: Math.PI - 0.15, noren: 0xdc2626 },
+          { x: 22.8, z: 22.0, ry: Math.PI - 0.3, noren: 0x059669 },
+          { x: -35.8, z: 14.5, ry: Math.PI * 0.45, noren: 0xb45309 },
+        ].forEach((h) => {
+          const m = createMachiyaHouseGroup(kawaraRoofTex, h.noren);
+          m.position.set(h.x, 0, h.z);
+          m.rotation.y = h.ry;
+          courseGroup.add(m);
+        });
+
+        // Harbor wooden piers jutting into turquoise sea
+        const pier1 = createHarborPierGroup(woodTex);
+        pier1.position.set(11.0, -1.65, 29.0);
+        courseGroup.add(pier1);
+        const pier2 = createHarborPierGroup(woodTex);
+        pier2.position.set(-34.5, -1.65, 24.5);
+        pier2.rotation.y = -0.35;
+        courseGroup.add(pier2);
+
+        // Lush Sakura Cherry Blossom trees (Instanced: 2 draw calls for 18+ multi-puff trees!)
+        const sakuraCoords: [number, number, number, number][] = [
+          [-26.5, 0, -4.5, 1.15],
+          [-20.5, 0, -9.8, 1.05],
+          [-28.0, 0, -9.2, 0.95],
+          [-35.0, 0, -13.0, 1.1],
+          [-17.5, 1.05, -23.0, 1.15],
+          [8.0, 1.05, -23.0, 1.1],
+          [18.0, 1.05, -23.2, 1.15],
+          [-19.5, 0, 7.8, 1.0],
+          [-11.2, 0, 7.2, 1.05],
+          [34.5, 0, -9.0, 1.1],
+          [37.0, 0, 12.0, 1.0],
+          [-39.0, 0, -3.5, 1.0],
+        ];
+        // Add perimeter sakura & evergreen pine positions
+        const pineCoords: [number, number, number, number][] = [];
+        const edoStartPt = tileMap.get(activeCourse.tiles[0].id);
+        for (let i = 0; i < 20; i++) {
+          const ang = (i / 20) * Math.PI * 2 + 0.15;
+          const px = Math.cos(ang) * 41.5;
+          const pz = Math.sin(ang) * 27.2;
+          if (pz > 19.0 && Math.abs(px) < 28) continue;
+          if (Math.hypot(px - 27.5, pz + 19.5) < 12) continue;
+          if (edoStartPt && Math.hypot(px - edoStartPt.x, pz - edoStartPt.z) < 10.5) continue;
+          if (i % 3 === 0) {
+            sakuraCoords.push([px, 0, pz, 0.98]);
+          } else {
+            pineCoords.push([px, 0, pz, 0.92 + (i % 4) * 0.1]);
+          }
+        }
+
+        // Instanced Sakura trees (trunk + 4 low-poly blossom puffs per tree)
+        const sTrunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 2.1, 7);
+        const sTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 });
+        const sPuffGeo = new THREE.DodecahedronGeometry(1.0, 0);
+        const sPuffMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
+        const sTrunks = new THREE.InstancedMesh(sTrunkGeo, sTrunkMat, sakuraCoords.length);
+        const sPuffs = new THREE.InstancedMesh(sPuffGeo, sPuffMat, sakuraCoords.length * 4);
+        const pinkA = new THREE.Color(0xf9a8d4);
+        const pinkB = new THREE.Color(0xfbcfe8);
+        const puffOffsets: [number, number, number, number][] = [
+          [0, 2.65, 0, 1.32],
+          [-0.95, 2.35, 0.4, 0.95],
+          [0.95, 2.3, -0.35, 0.92],
+          [0.25, 2.95, 0.45, 0.86],
+        ];
+        sakuraCoords.forEach(([sx, sy, sz, sc], idx) => {
+          _dummy.position.set(sx, sy + 1.05 * sc, sz);
+          _dummy.rotation.set(0, idx * 0.7, 0);
+          _dummy.scale.set(sc, sc, sc);
+          _dummy.updateMatrix();
+          sTrunks.setMatrixAt(idx, _dummy.matrix);
+          puffOffsets.forEach(([ox, oy, oz, r], j) => {
+            _dummy.position.set(sx + ox * sc, sy + oy * sc, sz + oz * sc);
+            _dummy.scale.set(r * sc * 1.15, r * sc * 0.78, r * sc * 1.1);
+            _dummy.updateMatrix();
+            sPuffs.setMatrixAt(idx * 4 + j, _dummy.matrix);
+            sPuffs.setColorAt(idx * 4 + j, (idx + j) % 2 === 0 ? pinkA : pinkB);
+          });
+        });
+        sTrunks.computeBoundingSphere();
+        sPuffs.computeBoundingSphere();
+        if (sPuffs.instanceColor) sPuffs.instanceColor.needsUpdate = true;
+        courseGroup.add(sTrunks, sPuffs);
+        dynamicDisposables.push(sTrunkGeo, sTrunkMat, sPuffGeo, sPuffMat);
+
+        // Instanced Evergreen Pine trees
+        if (pineCoords.length > 0) {
+          const pTrunkGeo = new THREE.CylinderGeometry(0.22, 0.3, 1.5, 6);
+          const pCone1Geo = new THREE.ConeGeometry(1.35, 2.0, 8);
+          const pCone2Geo = new THREE.ConeGeometry(0.95, 1.65, 8);
+          const pGreenMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.76 });
+          const pTrunks = new THREE.InstancedMesh(pTrunkGeo, sTrunkMat, pineCoords.length);
+          const pLow = new THREE.InstancedMesh(pCone1Geo, pGreenMat, pineCoords.length);
+          const pTop = new THREE.InstancedMesh(pCone2Geo, pGreenMat, pineCoords.length);
+          const gA = new THREE.Color(0x15803d);
+          const gB = new THREE.Color(0x16a34a);
+          pineCoords.forEach(([px, py, pz, sc], idx) => {
+            _dummy.position.set(px, py + 0.75 * sc, pz);
+            _dummy.rotation.set(0, idx * 0.5, 0);
+            _dummy.scale.set(sc, sc, sc);
+            _dummy.updateMatrix();
+            pTrunks.setMatrixAt(idx, _dummy.matrix);
+            _dummy.position.set(px, py + 1.95 * sc, pz);
+            _dummy.updateMatrix();
+            pLow.setMatrixAt(idx, _dummy.matrix);
+            pLow.setColorAt(idx, gA);
+            _dummy.position.set(px, py + 2.95 * sc, pz);
+            _dummy.updateMatrix();
+            pTop.setMatrixAt(idx, _dummy.matrix);
+            pTop.setColorAt(idx, gB);
+          });
+          pTrunks.computeBoundingSphere();
+          pLow.computeBoundingSphere();
+          pTop.computeBoundingSphere();
+          if (pLow.instanceColor) pLow.instanceColor.needsUpdate = true;
+          if (pTop.instanceColor) pTop.instanceColor.needsUpdate = true;
+          courseGroup.add(pTrunks, pLow, pTop);
+          dynamicDisposables.push(pTrunkGeo, pCone1Geo, pCone2Geo, pGreenMat);
+        }
+      } else {
+        // ----- SHORT: おてがる縁日リゾート島 (Tropical Festival Resort Island) -----
+        const ridgeGrassMat = new THREE.MeshStandardMaterial({
+          map: grassTex,
+          color: 0xffffff,
+          roughness: 0.82,
+        });
+        const sandWallMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          roughness: 0.78,
+        });
+        dynamicDisposables.push(ridgeGrassMat, sandWallMat);
+
+        // Elevated sunny northern hill terrace under tiles 26..34
+        const northHill = new THREE.Mesh(new THREE.CylinderGeometry(28.5, 31.0, 0.72, 32), ridgeGrassMat);
+        northHill.position.set(6.0, 0.36, -18.5);
+        northHill.scale.set(1.22, 1, 0.42);
+        northHill.receiveShadow = true;
+        courseGroup.add(northHill);
+        dynamicDisposables.push(northHill.geometry);
+
+        // Goal raised victory terrace under tile 34
+        const goalMound = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.8, 1.48, 24), sandWallMat);
+        goalMound.position.set(26.6, 0.72, -12.5);
+        courseGroup.add(goalMound);
+        dynamicDisposables.push(goalMound.geometry);
+
+        // Iconic Central Ennichi Festival Taiko Yagura Tower with radial lantern strings!
+        const yagura = createYaguraTowerGroup(buntingTex);
+        yagura.position.set(-8.5, 0, 8.8);
+        courseGroup.add(yagura);
+
+        // Turquoise Tropical Resort Pool with bobbing swim ring
+        const pool = createTropicalPoolGroup();
+        pool.position.set(11.5, 0, 8.2);
+        courseGroup.add(pool);
+        animatedLandmarks.floatRing = pool.userData.floatRing;
+
+        // Animated Resort Ferris Wheel overlooking the bay
+        const ferrisWheel = createFerrisWheelGroup();
+        ferrisWheel.position.set(22.0, 0.55, -24.5);
+        ferrisWheel.rotation.y = -0.35;
+        courseGroup.add(ferrisWheel);
+        animatedLandmarks.wheelPivot = ferrisWheel.userData.wheelPivot;
+        animatedLandmarks.gondolas = ferrisWheel.userData.gondolas;
+
+        // Striped Coastal Lighthouse on western cliff
+        const lighthouse = createLighthouseGroup();
+        lighthouse.position.set(-39.5, -0.3, -18.5);
+        courseGroup.add(lighthouse);
+        animatedLandmarks.beamPivot = lighthouse.userData.beamPivot;
+
+        // Central North Fountain Plaza
+        const fountain = createFountainGroup();
+        fountain.position.set(-12.0, 0.34, -9.8);
+        courseGroup.add(fountain);
+        animatedLandmarks.spout = fountain.userData.spout;
+
+        // Cheerful Resort Cottages framing outer hills
+        const c1 = createResortHouseGroup(0xef4444);
+        c1.position.set(-34.0, 0, -24.0);
+        c1.rotation.y = 0.5;
+        const c2 = createResortHouseGroup(0x2563eb);
+        c2.position.set(36.0, 0, -23.0);
+        c2.rotation.y = -0.5;
+        const c3 = createResortHouseGroup(0x10b981);
+        c3.position.set(-39.0, 0, 10.5);
+        c3.rotation.y = 1.1;
+        courseGroup.add(c1, c2, c3);
+
+        // Colorful Beach Parasols & Loungers along the golden sandy beach
+        [
+          { x: -16.0, z: 25.0, col: 0xef4444 },
+          { x: 2.0, z: 25.8, col: 0x0ea5e9 },
+          { x: 18.0, z: 24.4, col: 0xfacc15 },
+          { x: 38.0, z: 14.0, col: 0xf472b6 },
+        ].forEach((b) => {
+          const p = createBeachParasolGroup(b.col);
+          p.position.set(b.x, -0.55, b.z);
+          p.rotation.y = b.x * 0.1;
+          courseGroup.add(p);
+        });
+
+        // Harbor pier at south-west beach
+        const pier = createHarborPierGroup(woodTex);
+        pier.position.set(-34.0, -1.65, 24.8);
+        pier.rotation.y = -0.3;
+        courseGroup.add(pier);
+
+        // Instanced Tropical Palm Trees & festive pink Sakura trees ringing the sunny resort
+        const palmSpots: [number, number, number][] = [
+          [-34.5, 19.0, 1.1],
+          [8, 25.2, 1.05],
+          [26, 22.0, 1.15],
+          [39, -1, 1.2],
+          [38, 8, 1.05],
+          [-38, -2, 1.1],
+          [34, -18, 1.1],
+          [-2, 8.2, 0.92],
+          [20, 7.2, 0.96],
+        ];
+        const shortSakuraSpots: [number, number, number][] = [
+          [-27, -23.5, 1.15],
+          [-8, -24.5, 1.05],
+          [6, -24.5, 1.2],
+        ];
+
+        // Instanced Palm Trunks (3 curved segments per palm) + Fronds (6 per palm) + Coconuts (2 per palm)
+        const palmSegGeo = new THREE.CylinderGeometry(0.18, 0.25, 1.55, 6);
+        const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.86 });
+        const palmFrondGeo = new THREE.ConeGeometry(0.46, 2.35, 4);
+        palmFrondGeo.translate(0, 1.1, 0);
+        palmFrondGeo.scale(1.0, 1.0, 0.28);
+        const palmFrondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 });
+        const cocoGeo = new THREE.SphereGeometry(0.2, 6, 5);
+        const cocoMat = new THREE.MeshStandardMaterial({ color: 0x5c2d0c, roughness: 0.8 });
+
+        const pSegInst = new THREE.InstancedMesh(palmSegGeo, palmTrunkMat, palmSpots.length * 3);
+        const pFrondInst = new THREE.InstancedMesh(palmFrondGeo, palmFrondMat, palmSpots.length * 6);
+        const pCocoInst = new THREE.InstancedMesh(cocoGeo, cocoMat, palmSpots.length * 2);
+        const frondA = new THREE.Color(0x16a34a);
+        const frondB = new THREE.Color(0x22c55e);
+
+        palmSpots.forEach(([px, pz, sc], idx) => {
+          const leanYaw = idx * 1.1;
+          const leanDx = Math.cos(leanYaw);
+          const leanDz = Math.sin(leanYaw);
+          let tx = px;
+          let ty = 0;
+          let tz = pz;
+          for (let s = 0; s < 3; s++) {
+            const lean = (s + 0.5) * 0.14;
+            const segH = 1.45 * sc;
+            _dummy.rotation.order = 'YXZ';
+            _dummy.position.set(tx + leanDx * 0.22 * sc * s, ty + segH * 0.5, tz + leanDz * 0.22 * sc * s);
+            _dummy.rotation.set(lean * leanDz, 0, -lean * leanDx);
+            _dummy.scale.set(sc * (1 - s * 0.12), sc, sc * (1 - s * 0.12));
+            _dummy.updateMatrix();
+            pSegInst.setMatrixAt(idx * 3 + s, _dummy.matrix);
+            ty += segH * 0.94;
+          }
+          const topX = px + leanDx * 0.62 * sc;
+          const topY = ty + 0.05 * sc;
+          const topZ = pz + leanDz * 0.62 * sc;
+
+          for (let f = 0; f < 6; f++) {
+            const fAng = (f / 6) * Math.PI * 2 + idx * 0.4;
+            _dummy.rotation.order = 'YXZ';
+            _dummy.position.set(topX, topY, topZ);
+            _dummy.rotation.set(1.18 + (f % 2) * 0.16, fAng, 0);
+            _dummy.scale.set(sc, sc * (0.9 + (f % 2) * 0.14), sc);
+            _dummy.updateMatrix();
+            pFrondInst.setMatrixAt(idx * 6 + f, _dummy.matrix);
+            pFrondInst.setColorAt(idx * 6 + f, f % 2 === 0 ? frondA : frondB);
+          }
+
+          for (let c = 0; c < 2; c++) {
+            const cAng = c * Math.PI + idx * 0.8;
+            _dummy.rotation.set(0, 0, 0);
+            _dummy.position.set(
+              topX + Math.cos(cAng) * 0.28 * sc,
+              topY - 0.18 * sc,
+              topZ + Math.sin(cAng) * 0.28 * sc,
+            );
+            _dummy.scale.setScalar(sc);
+            _dummy.updateMatrix();
+            pCocoInst.setMatrixAt(idx * 2 + c, _dummy.matrix);
+          }
+        });
+        _dummy.rotation.order = 'XYZ';
+        pSegInst.computeBoundingSphere();
+        pFrondInst.computeBoundingSphere();
+        pCocoInst.computeBoundingSphere();
+        if (pFrondInst.instanceColor) pFrondInst.instanceColor.needsUpdate = true;
+        courseGroup.add(pSegInst, pFrondInst, pCocoInst);
+        dynamicDisposables.push(palmSegGeo, palmTrunkMat, palmFrondGeo, palmFrondMat, cocoGeo, cocoMat);
+
+        // Instanced Sakura trees framing the northern hill
+        const ssTrunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 2.1, 7);
+        const ssTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.88 });
+        const ssPuffGeo = new THREE.DodecahedronGeometry(1.0, 0);
+        const ssPuffMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
+        const ssTrunks = new THREE.InstancedMesh(ssTrunkGeo, ssTrunkMat, shortSakuraSpots.length);
+        const ssPuffs = new THREE.InstancedMesh(ssPuffGeo, ssPuffMat, shortSakuraSpots.length * 4);
+        const sPinkA = new THREE.Color(0xf9a8d4);
+        const sPinkB = new THREE.Color(0xfbcfe8);
+        const sPuffOffsets: [number, number, number, number][] = [
+          [0, 2.65, 0, 1.32],
+          [-0.95, 2.35, 0.4, 0.95],
+          [0.95, 2.3, -0.35, 0.92],
+          [0.25, 2.95, 0.45, 0.86],
+        ];
+        shortSakuraSpots.forEach(([sx, sz, sc], idx) => {
+          _dummy.position.set(sx, 1.05 * sc, sz);
+          _dummy.rotation.set(0, idx * 0.7, 0);
+          _dummy.scale.set(sc, sc, sc);
+          _dummy.updateMatrix();
+          ssTrunks.setMatrixAt(idx, _dummy.matrix);
+          sPuffOffsets.forEach(([ox, oy, oz, r], j) => {
+            _dummy.position.set(sx + ox * sc, oy * sc, sz + oz * sc);
+            _dummy.scale.set(r * sc * 1.15, r * sc * 0.78, r * sc * 1.1);
+            _dummy.updateMatrix();
+            ssPuffs.setMatrixAt(idx * 4 + j, _dummy.matrix);
+            ssPuffs.setColorAt(idx * 4 + j, (idx + j) % 2 === 0 ? sPinkA : sPinkB);
+          });
+        });
+        ssTrunks.computeBoundingSphere();
+        ssPuffs.computeBoundingSphere();
+        if (ssPuffs.instanceColor) ssPuffs.instanceColor.needsUpdate = true;
+        courseGroup.add(ssTrunks, ssPuffs);
+        dynamicDisposables.push(ssTrunkGeo, ssTrunkMat, ssPuffGeo, ssPuffMat);
+      }
+
+      // ----- Wide Road Planks, Arched Taiko Skybridge & Senbon Torii -----
       const mainPathMat = new THREE.MeshStandardMaterial({
         map: cobbleTex,
         color: 0xffffff,
         roughness: 0.68,
       });
-      const branchPathMat = new THREE.MeshStandardMaterial({
+      const bridgeDeckMat = new THREE.MeshStandardMaterial({
         map: woodTex,
-        color: 0x7dd3fc,
-        roughness: 0.45,
+        color: 0xffffff,
+        roughness: 0.56,
+      });
+      const vermilionMat = new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        roughness: 0.36,
+      });
+      const goldFinialMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        roughness: 0.2,
+        metalness: 0.85,
       });
       const bridgePillarMat = new THREE.MeshStandardMaterial({
-        color: 0x92400e,
+        color: 0x78350f,
         roughness: 0.72,
       });
-      const bridgePillarGeo = new THREE.CylinderGeometry(0.24, 0.32, 1.15, 12);
-      dynamicDisposables.push(mainPathMat, branchPathMat, bridgePillarMat, bridgePillarGeo);
+      dynamicDisposables.push(
+        mainPathMat,
+        bridgeDeckMat,
+        vermilionMat,
+        goldFinialMat,
+        bridgePillarMat,
+      );
+
+      // Collect road plank transforms so all cobblestone roads draw in ONE InstancedMesh call!
+      const roadPlanks: { mid: THREE.Vector3; target: THREE.Vector3; len: number }[] = [];
+      const bridgePlanks: { mid: THREE.Vector3; target: THREE.Vector3; len: number }[] = [];
+      const railPostGeo = new THREE.CylinderGeometry(0.085, 0.095, 0.78, 6);
+      const railFinialGeo = new THREE.SphereGeometry(0.13, 8, 6);
+      dynamicDisposables.push(railPostGeo, railFinialGeo);
 
       for (const tile of activeCourse.tiles) {
         const fromPt = tileMap.get(tile.id)!;
-        if (isElevatedBridgeTile(tile)) {
-          // Twin wooden trestle supports under skybridge tiles
-          [-0.45, 0.45].forEach((ox) => {
-            const post = new THREE.Mesh(bridgePillarGeo, bridgePillarMat);
-            post.position.set(fromPt.x + ox, fromPt.y * 0.5 - 0.08, fromPt.z);
-            post.castShadow = !isSoftwareGl;
+        const onSkybridge = isSkybridgeTile(tile, activeCourse.id);
+        const onShrineCliff = isShrineCliffTile(tile, activeCourse.id);
+
+        if (onSkybridge) {
+          // Twin stout timber pillars reaching cleanly down to island ground
+          const pH = fromPt.y + 0.2;
+          const pGeo = new THREE.CylinderGeometry(0.24, 0.3, pH, 8);
+          dynamicDisposables.push(pGeo);
+          [-0.95, 0.95].forEach((ox) => {
+            const post = new THREE.Mesh(pGeo, bridgePillarMat);
+            post.position.set(fromPt.x + ox, fromPt.y - pH * 0.5 - 0.08, fromPt.z);
             courseGroup.add(post);
           });
         }
-        tile.nextIds.forEach((nextId, idx) => {
+
+        // Senbon Torii gates lining the Shrine Cliff shortcut!
+        if (onShrineCliff && (tile.id === 53 || tile.id === 54 || tile.id === 56 || tile.id === 57)) {
+          const torii = createToriiWarpGroup();
+          if (torii.userData.portalRing) {
+            torii.userData.portalRing.visible = false;
+          }
+          torii.position.set(fromPt.x, fromPt.y, fromPt.z);
+          torii.rotation.y = Math.PI / 2;
+          torii.scale.setScalar(1.28);
+          courseGroup.add(torii);
+        }
+
+        tile.nextIds.forEach((nextId) => {
           const toPt = tileMap.get(nextId);
           if (!toPt) return;
           const nextTileObj = activeCourse.tiles.find((t) => t.id === nextId);
-          const isBranch =
-            idx > 0 ||
-            isElevatedBridgeTile(tile) ||
-            Boolean(nextTileObj && isElevatedBridgeTile(nextTileObj));
-          const curve = new THREE.LineCurve3(
-            new THREE.Vector3(fromPt.x, fromPt.y + 0.02, fromPt.z),
-            new THREE.Vector3(toPt.x, toPt.y + 0.02, toPt.z),
-          );
-          const tubeGeo = new THREE.TubeGeometry(curve, 10, isBranch ? 0.22 : 0.28, 8, false);
-          const mesh = new THREE.Mesh(tubeGeo, isBranch ? branchPathMat : mainPathMat);
-          mesh.receiveShadow = true;
-          courseGroup.add(mesh);
-          dynamicDisposables.push(tubeGeo);
+          const isBridgeSeg =
+            onSkybridge || Boolean(nextTileObj && isSkybridgeTile(nextTileObj, activeCourse.id));
+
+          const p1 = new THREE.Vector3(fromPt.x, fromPt.y - 0.16, fromPt.z);
+          const p2 = new THREE.Vector3(toPt.x, toPt.y - 0.16, toPt.z);
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const dz = p2.z - p1.z;
+          const len = p1.distanceTo(p2);
+          const mid = p1.clone().add(p2).multiplyScalar(0.5);
+
+          if (isBridgeSeg) {
+            bridgePlanks.push({ mid, target: p2, len });
+            const yaw = Math.atan2(dx, dz);
+            const rx = Math.cos(yaw) * 1.26;
+            const rz = -Math.sin(yaw) * 1.26;
+            const railGeo = new THREE.BoxGeometry(0.14, 0.14, len + 0.14);
+            dynamicDisposables.push(railGeo);
+            const isBridgeExit = Boolean(nextTileObj && !isSkybridgeTile(nextTileObj, activeCourse.id));
+            [-1, 1].forEach((side) => {
+              const rail = new THREE.Mesh(railGeo, vermilionMat);
+              rail.position.set(mid.x + rx * side, mid.y + 0.86, mid.z + rz * side);
+              rail.rotation.order = 'YXZ';
+              rail.rotation.y = yaw;
+              rail.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz));
+              courseGroup.add(rail);
+
+              const post = new THREE.Mesh(railPostGeo, vermilionMat);
+              post.position.set(p1.x + rx * side, p1.y + 0.51, p1.z + rz * side);
+              const finial = new THREE.Mesh(railFinialGeo, goldFinialMat);
+              finial.position.set(p1.x + rx * side, p1.y + 0.96, p1.z + rz * side);
+              courseGroup.add(post, finial);
+
+              if (isBridgeExit) {
+                const endPost = new THREE.Mesh(railPostGeo, vermilionMat);
+                endPost.position.set(p2.x + rx * side, p2.y + 0.51, p2.z + rz * side);
+                const endFinial = new THREE.Mesh(railFinialGeo, goldFinialMat);
+                endFinial.position.set(p2.x + rx * side, p2.y + 0.96, p2.z + rz * side);
+                courseGroup.add(endPost, endFinial);
+              }
+            });
+          } else {
+            roadPlanks.push({ mid, target: p2, len });
+          }
         });
       }
 
-      // Tile Pedestals + Textured Top Caps + Floating Mini Props
-      const baseCylinderGeo = new THREE.CylinderGeometry(1.16, 1.3, 0.24, 24);
-      const goalCylinderGeo = new THREE.CylinderGeometry(1.85, 2.08, 0.62, 28);
-      const capGeo = new THREE.CircleGeometry(1.1, 24);
-      const goalCapGeo = new THREE.CircleGeometry(1.74, 28);
-      const rimMat = new THREE.MeshStandardMaterial({
+      const unitPlankGeo = new THREE.BoxGeometry(1, 0.22, 1);
+      dynamicDisposables.push(unitPlankGeo);
+      if (roadPlanks.length > 0) {
+        const roadInst = new THREE.InstancedMesh(unitPlankGeo, mainPathMat, roadPlanks.length);
+        roadPlanks.forEach((rp, idx) => {
+          _dummy.position.copy(rp.mid);
+          _dummy.lookAt(rp.target);
+          _dummy.scale.set(1.18, 1, rp.len + 0.15);
+          _dummy.updateMatrix();
+          roadInst.setMatrixAt(idx, _dummy.matrix);
+        });
+        roadInst.computeBoundingSphere();
+        roadInst.receiveShadow = true;
+        courseGroup.add(roadInst);
+      }
+      if (bridgePlanks.length > 0) {
+        const bridgeInst = new THREE.InstancedMesh(unitPlankGeo, bridgeDeckMat, bridgePlanks.length);
+        bridgePlanks.forEach((bp, idx) => {
+          _dummy.position.copy(bp.mid);
+          _dummy.lookAt(bp.target);
+          _dummy.scale.set(2.58, 1, bp.len + 0.18);
+          _dummy.updateMatrix();
+          bridgeInst.setMatrixAt(idx, _dummy.matrix);
+        });
+        bridgeInst.computeBoundingSphere();
+        courseGroup.add(bridgeInst);
+      }
+
+      // ----- Chunky Wii Party U Colored 3D Tile Pedestals (Instanced skirts & rims!) -----
+      const normalTiles = activeCourse.tiles.filter((t) => t.type !== 'goal');
+      const baseCylinderGeo = new THREE.CylinderGeometry(1.18, 1.38, 0.34, 18);
+      const goalCylinderGeo = new THREE.CylinderGeometry(1.92, 2.22, 0.68, 22);
+      const rimTorusGeo = new THREE.TorusGeometry(1.17, 0.075, 6, 18);
+      const goalRimGeo = new THREE.TorusGeometry(1.92, 0.11, 8, 24);
+      const capGeo = new THREE.CircleGeometry(1.12, 18);
+      const goalCapGeo = new THREE.CircleGeometry(1.82, 24);
+      const whiteRimMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.25,
+        metalness: 0.1,
+      });
+      const instSkirtMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         roughness: 0.32,
         metalness: 0.08,
       });
-      dynamicDisposables.push(baseCylinderGeo, goalCylinderGeo, capGeo, goalCapGeo, rimMat);
+      const skirtsInst = new THREE.InstancedMesh(baseCylinderGeo, instSkirtMat, normalTiles.length);
+      const rimsInst = new THREE.InstancedMesh(rimTorusGeo, whiteRimMat, normalTiles.length);
+      const skirtColor = new THREE.Color();
+      normalTiles.forEach((tile, idx) => {
+        const pos = tileMap.get(tile.id)!;
+        _dummy.position.set(pos.x, pos.y - 0.13, pos.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        skirtsInst.setMatrixAt(idx, _dummy.matrix);
+        skirtColor.set(WII_TILE_PALETTE[tile.type].fill);
+        skirtsInst.setColorAt(idx, skirtColor);
+
+        _dummy.position.set(pos.x, pos.y + 0.015, pos.z);
+        _dummy.rotation.set(Math.PI / 2, 0, 0);
+        _dummy.updateMatrix();
+        rimsInst.setMatrixAt(idx, _dummy.matrix);
+      });
+      skirtsInst.computeBoundingSphere();
+      rimsInst.computeBoundingSphere();
+      if (skirtsInst.instanceColor) skirtsInst.instanceColor.needsUpdate = true;
+      courseGroup.add(skirtsInst, rimsInst);
+
+      dynamicDisposables.push(
+        baseCylinderGeo,
+        goalCylinderGeo,
+        rimTorusGeo,
+        goalRimGeo,
+        capGeo,
+        goalCapGeo,
+        whiteRimMat,
+        instSkirtMat,
+      );
 
       for (const tile of activeCourse.tiles) {
         const pos = tileMap.get(tile.id)!;
         const isGoal = tile.type === 'goal';
-        const pad = new THREE.Mesh(isGoal ? goalCylinderGeo : baseCylinderGeo, rimMat);
-        pad.position.set(pos.x, pos.y - (isGoal ? 0.3 : 0.09), pos.z);
-        pad.receiveShadow = true;
-        pad.castShadow = !isSoftwareGl;
-        courseGroup.add(pad);
+
+        if (isGoal) {
+          const pal = WII_TILE_PALETTE[tile.type];
+          const goalSkirtMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(pal.fill),
+            roughness: 0.3,
+            metalness: 0.1,
+          });
+          const pad = new THREE.Mesh(goalCylinderGeo, goalSkirtMat);
+          pad.position.set(pos.x, pos.y - 0.32, pos.z);
+          courseGroup.add(pad);
+          const rim = new THREE.Mesh(goalRimGeo, whiteRimMat);
+          rim.rotation.x = Math.PI / 2;
+          rim.position.set(pos.x, pos.y + 0.015, pos.z);
+          courseGroup.add(rim);
+          dynamicDisposables.push(goalSkirtMat);
+        }
 
         const capTex = createTileCapTexture(tile, maxAniso);
         const capMat = new THREE.MeshStandardMaterial({
           map: capTex,
           color: 0xffffff,
-          roughness: 0.48,
-          metalness: 0.04,
+          roughness: 0.42,
+          metalness: 0.05,
           polygonOffset: true,
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
         });
         const cap = new THREE.Mesh(isGoal ? goalCapGeo : capGeo, capMat);
         cap.rotation.x = -Math.PI / 2;
-        cap.position.set(pos.x, pos.y + 0.04, pos.z);
+        cap.position.set(pos.x, pos.y + 0.05, pos.z);
         cap.receiveShadow = true;
         courseGroup.add(cap);
         dynamicDisposables.push(capTex, capMat);
@@ -635,13 +1169,13 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         // Landmarks anchored cleanly beside special tiles
         if (isGoal) {
           const pavilion = createGoalPavilionGroup(checkeredTex);
-          pavilion.position.set(pos.x, pos.y, pos.z - 1.1);
+          pavilion.position.set(pos.x, pos.y, pos.z - 1.25);
           courseGroup.add(pavilion);
           animatedLandmarks.starMesh = pavilion.userData.starMesh;
         } else if (tile.type === 'shop') {
           const yatai = createShopYataiGroup(checkeredTex);
-          const sideOffset = tile.y > 50 ? 2.25 : -2.25;
-          yatai.position.set(pos.x, 0, pos.z + sideOffset);
+          const sideOffset = tile.y > 50 ? 2.45 : -2.45;
+          yatai.position.set(pos.x, isEdo && tile.id >= 27 ? 1.15 : 0, pos.z + sideOffset);
           yatai.rotation.y = tile.y > 50 ? Math.PI : 0;
           courseGroup.add(yatai);
         } else if (tile.type === 'warp') {
@@ -653,8 +1187,8 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           }
         } else if (tile.type === 'item' || tile.type === 'duel') {
           const prop = createFloatingTileProp(tile.type);
-          const baseY = pos.y + 1.08;
-          prop.position.set(pos.x + 0.95, baseY, pos.z - 0.95);
+          const baseY = pos.y + 1.12;
+          prop.position.set(pos.x + 1.0, baseY, pos.z - 1.0);
           courseGroup.add(prop);
           animatedLandmarks.floatingProps.push({
             mesh: prop,
@@ -680,7 +1214,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       scene.add(pawn);
       pawnGroups.set(i, pawn);
 
-      const startPt = tileToWorld(propsRef.current.course.tiles[0]);
+      const startPt = tileToWorld(propsRef.current.course.tiles[0], propsRef.current.course.id);
       pawnAnims.set(i, {
         x: startPt.x,
         y: startPt.y,
@@ -708,14 +1242,12 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     scene.add(die1.holder);
     scene.add(die2.holder);
 
-    // Pooled 3D Sparkle Particle Ring Buffer (InstancedMesh, zero GC)
-    const MAX_PARTICLES = 64;
-    const particleGeo = new THREE.OctahedronGeometry(0.18, 0);
-    const particleMat = new THREE.MeshStandardMaterial({
+    // Pooled 3D Sparkle & Firework Particle Ring Buffer (InstancedMesh, zero GC)
+    const MAX_PARTICLES = 180;
+    const particleGeo = new THREE.OctahedronGeometry(0.21, 0);
+    const particleMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
-      emissive: 0xfef08a,
-      emissiveIntensity: 0.35,
-      roughness: 0.25,
+      toneMapped: false,
     });
     const particleMesh = new THREE.InstancedMesh(particleGeo, particleMat, MAX_PARTICLES);
     particleMesh.frustumCulled = false;
@@ -730,6 +1262,8 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       life: 0,
       maxLife: 0.6,
       color: new THREE.Color(0xfacc15),
+      gravity: 9.5,
+      baseScale: 1.0,
     }));
     for (let i = 0; i < MAX_PARTICLES; i++) {
       _dummy.position.set(0, -10, 0);
@@ -741,26 +1275,152 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     scene.add(particleMesh);
 
     let nextParticleIdx = 0;
-    const spawnBurst = (wx: number, wy: number, wz: number, hexColor: number, count = 14) => {
+    const spawnBurst = (
+      wx: number,
+      wy: number,
+      wz: number,
+      hexColor: number,
+      count = 16,
+      opts?: { secondary?: number; speedMin?: number; speedMax?: number; vyBase?: number; gravity?: number; scale?: number; life?: number },
+    ) => {
+      const sec = opts?.secondary ?? 0xfacc15;
+      const sMin = opts?.speedMin ?? 2.4;
+      const sMax = opts?.speedMax ?? 5.6;
+      const vyBase = opts?.vyBase ?? 3.2;
+      const gravity = opts?.gravity ?? 9.5;
+      const baseScale = opts?.scale ?? 1.15;
+      const lifeBase = opts?.life ?? 0.65;
+
       for (let i = 0; i < count; i++) {
-        const slot = particles[nextParticleIdx];
+        const writeIdx = nextParticleIdx;
+        const slot = particles[writeIdx];
         nextParticleIdx = (nextParticleIdx + 1) % MAX_PARTICLES;
-        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-        const speed = 2.0 + Math.random() * 3.0;
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.35;
+        const speed = sMin + Math.random() * (sMax - sMin);
         slot.active = true;
         slot.x = wx;
-        slot.y = wy + 0.4;
+        slot.y = wy + 0.45;
         slot.z = wz;
         slot.vx = Math.cos(angle) * speed;
-        slot.vy = 2.8 + Math.random() * 2.6;
+        slot.vy = vyBase + Math.random() * 3.0;
         slot.vz = Math.sin(angle) * speed;
         slot.life = 0;
-        slot.maxLife = 0.5 + Math.random() * 0.3;
-        slot.color.setHex(i % 2 === 0 ? hexColor : 0xfacc15);
-        particleMesh.setColorAt(nextParticleIdx, slot.color);
+        slot.maxLife = lifeBase + Math.random() * 0.35;
+        slot.gravity = gravity;
+        slot.baseScale = baseScale * (0.75 + Math.random() * 0.55);
+        slot.color.setHex(i % 2 === 0 ? hexColor : sec);
+        particleMesh.setColorAt(writeIdx, slot.color);
       }
       if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
     };
+
+    const spawnFirework = (wx: number, wy: number, wz: number, primary: number, secondary: number) => {
+      const count = 28;
+      for (let i = 0; i < count; i++) {
+        const writeIdx = nextParticleIdx;
+        const slot = particles[writeIdx];
+        nextParticleIdx = (nextParticleIdx + 1) % MAX_PARTICLES;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 4.6 + Math.random() * 4.2;
+        slot.active = true;
+        slot.x = wx;
+        slot.y = wy;
+        slot.z = wz;
+        slot.vx = Math.sin(phi) * Math.cos(theta) * speed;
+        slot.vy = Math.cos(phi) * speed + 1.5;
+        slot.vz = Math.sin(phi) * Math.sin(theta) * speed;
+        slot.life = 0;
+        slot.maxLife = 1.05 + Math.random() * 0.45;
+        slot.gravity = 4.8;
+        slot.baseScale = 1.55 + Math.random() * 0.65;
+        slot.color.setHex(i % 3 === 0 ? 0xffffff : i % 2 === 0 ? primary : secondary);
+        particleMesh.setColorAt(writeIdx, slot.color);
+      }
+      if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
+    };
+
+    // Pooled Expanding 3D Shockwave Rings (3 lightweight torus rings)
+    const shockwaveGeo = new THREE.TorusGeometry(1.0, 0.085, 6, 28);
+    shockwaveGeo.rotateX(Math.PI / 2);
+    const shockwaves: ShockwaveSlot[] = Array.from({ length: 3 }, () => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0,
+        toneMapped: false,
+      });
+      const mesh = new THREE.Mesh(shockwaveGeo, mat);
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, mat, active: false, life: 0, maxLife: 0.65, maxScale: 4.0 };
+    });
+    let nextShockIdx = 0;
+    const spawnShockwave = (wx: number, wy: number, wz: number, hexColor: number, maxScale = 4.2, maxLife = 0.62) => {
+      const sw = shockwaves[nextShockIdx];
+      nextShockIdx = (nextShockIdx + 1) % shockwaves.length;
+      sw.active = true;
+      sw.life = 0;
+      sw.maxLife = maxLife;
+      sw.maxScale = maxScale;
+      sw.mesh.position.set(wx, wy + 0.14, wz);
+      sw.mesh.scale.setScalar(0.5);
+      sw.mat.color.setHex(hexColor);
+      sw.mat.opacity = 0.92;
+      sw.mesh.visible = true;
+    };
+
+    // Glowing Active Turn Tile Halo Ring
+    const turnHaloGeo = new THREE.RingGeometry(1.22, 1.56, 28);
+    turnHaloGeo.rotateX(-Math.PI / 2);
+    const turnHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xff4757,
+      transparent: true,
+      opacity: 0.72,
+      toneMapped: false,
+    });
+    const turnHaloMesh = new THREE.Mesh(turnHaloGeo, turnHaloMat);
+    turnHaloMesh.visible = false;
+    scene.add(turnHaloMesh);
+
+    // Ambient Floating Sakura Petals (Edo) / Golden Festival Sparks (Ennichi)
+    const AMBIENT_COUNT = 72;
+    const ambientGeo = new THREE.PlaneGeometry(0.42, 0.28);
+    const ambientMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const ambientMesh = new THREE.InstancedMesh(ambientGeo, ambientMat, AMBIENT_COUNT);
+    ambientMesh.frustumCulled = false;
+    const ambientMotes: AmbientMote[] = Array.from({ length: AMBIENT_COUNT }, (_, i) => ({
+      x: ((i * 19.7) % 76) - 38,
+      y: ((i * 3.1) % 18) + 1.2,
+      z: ((i * 13.3) % 48) - 24,
+      speedY: 0.7 + (i % 5) * 0.22,
+      driftPhase: i * 0.85,
+      rotSpeed: 1.5 + (i % 4) * 0.65,
+      scale: 0.72 + (i % 4) * 0.24,
+    }));
+    const ambientColorEdoA = new THREE.Color(0xf9a8d4);
+    const ambientColorEdoB = new THREE.Color(0xfce7f3);
+    const ambientColorEnnA = new THREE.Color(0xfacc15);
+    const ambientColorEnnB = new THREE.Color(0xf97316);
+    let lastAmbientCourseId = '';
+    const applyAmbientTheme = (courseId: string) => {
+      if (lastAmbientCourseId === courseId) return;
+      lastAmbientCourseId = courseId;
+      const isEdo = courseId === 'standard';
+      const cA = isEdo ? ambientColorEdoA : ambientColorEnnA;
+      const cB = isEdo ? ambientColorEdoB : ambientColorEnnB;
+      for (let i = 0; i < AMBIENT_COUNT; i++) {
+        ambientMesh.setColorAt(i, i % 2 === 0 ? cA : cB);
+      }
+      if (ambientMesh.instanceColor) ambientMesh.instanceColor.needsUpdate = true;
+    };
+    applyAmbientTheme(propsRef.current.course.id);
+    scene.add(ambientMesh);
 
     // Clickable 3D Dice raycast
     const onPointerDown = (ev: PointerEvent) => {
@@ -799,8 +1459,11 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // Track previous phase for burst feedback
+    // Track previous phase & fxEvent for synchronized bursts and camera punch
     let prevPhase: TurnPhase = propsRef.current.phase;
+    let lastFxSeq = propsRef.current.fxEvent?.seq ?? 0;
+    let shakeMag = 0;
+    let victoryFireworkTimer = 0;
     let lastTime = performance.now();
     let elapsed = 0;
     let frameId = 0;
@@ -818,16 +1481,15 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           return;
         }
         polls++;
-        gl.flush();
         const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED && polls < 12) {
-          frameId = requestAnimationFrame(poll);
+        if (state === gl.UNSIGNALED && polls < 150) {
+          frameId = window.setTimeout(poll, 20);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 65);
+          frameId = window.setTimeout(cb, 140);
         }
       };
-      frameId = requestAnimationFrame(poll);
+      frameId = window.setTimeout(poll, 20);
     }
 
     function stepAndRender() {
@@ -854,18 +1516,135 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         elapsed += dt;
       }
 
+      // Trigger synchronized 3D effects from App fxEvent
+      const fx = propsRef.current.fxEvent;
+      if (fx && fx.seq !== lastFxSeq) {
+        lastFxSeq = fx.seq;
+        const actorAnim = pawnAnims.get(fx.playerIndex) ?? pawnAnims.get(curIdx);
+        const ax = actorAnim ? actorAnim.x : 0;
+        const ay = actorAnim ? actorAnim.y : 0;
+        const az = actorAnim ? actorAnim.z : 0;
+
+        switch (fx.kind) {
+          case 'turn_start':
+            spawnShockwave(ax, ay, az, 0x38bdf8, 2.8, 0.5);
+            break;
+          case 'roll_result':
+            spawnShockwave(ax, ay, az, 0xfacc15, 3.8, 0.55);
+            spawnBurst(ax, ay + 2.4, az, 0xfacc15, 22, { secondary: 0x38bdf8, speedMax: 6.2 });
+            shakeMag = Math.max(shakeMag, 0.28);
+            break;
+          case 'plus':
+            spawnShockwave(ax, ay, az, 0x10b981, 3.6, 0.58);
+            spawnBurst(ax, ay, az, 0xfacc15, 28, { secondary: 0x34d399, vyBase: 4.5, life: 0.85 });
+            break;
+          case 'minus':
+            spawnShockwave(ax, ay, az, 0xef4444, 3.6, 0.58);
+            spawnBurst(ax, ay, az, 0xef4444, 22, { secondary: 0xa855f7, vyBase: 3.0 });
+            shakeMag = Math.max(shakeMag, 0.42);
+            break;
+          case 'shield':
+            spawnShockwave(ax, ay, az, 0x14b8a6, 3.6, 0.6);
+            spawnBurst(ax, ay, az, 0x5eead4, 20, { secondary: 0xffffff });
+            break;
+          case 'item':
+            spawnShockwave(ax, ay, az, 0xf59e0b, 3.8, 0.62);
+            spawnBurst(ax, ay, az, 0xf97316, 26, { secondary: 0xfef08a, vyBase: 4.8 });
+            break;
+          case 'warp':
+            spawnShockwave(ax, ay, az, 0x8b5cf6, 4.8, 0.72);
+            spawnBurst(ax, ay, az, 0xa78bfa, 30, { secondary: 0x38bdf8, vyBase: 5.5, life: 0.95 });
+            shakeMag = Math.max(shakeMag, 0.35);
+            break;
+          case 'event':
+          case 'shop':
+            spawnShockwave(ax, ay, az, 0xec4899, 3.8, 0.62);
+            spawnBurst(ax, ay, az, 0xf472b6, 22, { secondary: 0xfacc15 });
+            break;
+          case 'duel':
+          case 'minigame':
+            spawnShockwave(ax, ay, az, 0x2563eb, 4.6, 0.68);
+            spawnBurst(ax, ay, az, 0xef4444, 30, { secondary: 0xfacc15, speedMax: 6.8 });
+            shakeMag = Math.max(shakeMag, 0.45);
+            break;
+          case 'goal': {
+            const goalPt = tileToWorld(curCourse.tiles[curCourse.tiles.length - 1], curCourse.id);
+            spawnShockwave(goalPt.x, goalPt.y, goalPt.z, 0xfacc15, 6.2, 0.85);
+            spawnFirework(goalPt.x, goalPt.y + 8.5, goalPt.z, 0xfacc15, 0xff4757);
+            spawnFirework(goalPt.x - 6, goalPt.y + 10.5, goalPt.z - 2, 0x38bdf8, 0xf472b6);
+            shakeMag = Math.max(shakeMag, 0.55);
+            victoryFireworkTimer = 0.55;
+            break;
+          }
+        }
+      }
+
+      // Repeating celebratory sky fireworks on Victory
+      if (curScreen === 'gameover' && simActive) {
+        victoryFireworkTimer -= dt;
+        if (victoryFireworkTimer <= 0) {
+          victoryFireworkTimer = 0.9 + Math.random() * 0.5;
+          const goalPt = tileToWorld(curCourse.tiles[curCourse.tiles.length - 1], curCourse.id);
+          const palette: [number, number][] = [
+            [0xfacc15, 0xff4757],
+            [0x38bdf8, 0xa78bfa],
+            [0x10b981, 0xfde047],
+            [0xf472b6, 0xffffff],
+          ];
+          const [pCol, sCol] = palette[Math.floor(Math.random() * palette.length)];
+          spawnFirework(
+            goalPt.x + (Math.random() - 0.5) * 18,
+            goalPt.y + 6.5 + Math.random() * 6,
+            goalPt.z + (Math.random() - 0.5) * 12,
+            pCol,
+            sCol,
+          );
+          sound.playFirework();
+        }
+      }
+
       // Phase transition burst feedback
       if (prevPhase === 'rolling' && curPhase !== 'rolling') {
         const activeAnim = pawnAnims.get(curIdx);
         if (activeAnim) {
-          spawnBurst(activeAnim.x, activeAnim.y + 2.6, activeAnim.z, 0x38bdf8, 16);
+          spawnBurst(activeAnim.x, activeAnim.y + 2.6, activeAnim.z, 0x38bdf8, 18);
+          spawnShockwave(activeAnim.x, activeAnim.y, activeAnim.z, 0x38bdf8, 3.2, 0.48);
         }
       }
       prevPhase = curPhase;
 
-      // Animate sky clouds, balloons, ocean ripples, Ferris wheel, lighthouse, fountain & sailboats
+      // Animate sky clouds, sea surf foam, balloons, ocean ripples, Ferris wheel, lighthouse, fountain & sailboats
       waterTex.offset.x = (elapsed * 0.012) % 1;
       waterTex.offset.y = (elapsed * 0.008) % 1;
+      const foamPulse = 1 + Math.sin(elapsed * 1.8) * 0.018;
+      foamRing.scale.set(1.08 * foamPulse, 0.72 * foamPulse, 1);
+
+      applyAmbientTheme(curCourse.id);
+      const isEdoCourse = curCourse.id === 'standard';
+      for (let i = 0; i < AMBIENT_COUNT; i++) {
+        const m = ambientMotes[i];
+        if (isEdoCourse) {
+          m.y -= m.speedY * dt * 1.35;
+          if (m.y < 0.25) m.y = 17.5 + (i % 5);
+          const swayX = Math.sin(elapsed * 1.1 + m.driftPhase) * 1.8;
+          const swayZ = Math.cos(elapsed * 0.9 + m.driftPhase) * 1.4;
+          _dummy.position.set(m.x + swayX, m.y, m.z + swayZ);
+          _dummy.rotation.set(elapsed * m.rotSpeed, elapsed * 0.8 + m.driftPhase, elapsed * 1.2);
+          _dummy.scale.set(m.scale, m.scale * 0.72, m.scale);
+        } else {
+          m.y += m.speedY * dt * 0.95;
+          if (m.y > 16.5) m.y = 0.6 + (i % 3);
+          const swayX = Math.sin(elapsed * 0.85 + m.driftPhase) * 1.1;
+          const swayZ = Math.cos(elapsed * 0.75 + m.driftPhase) * 1.1;
+          _dummy.position.set(m.x + swayX, m.y, m.z + swayZ);
+          _dummy.rotation.set(0, elapsed * m.rotSpeed, elapsed * 0.5);
+          const sparkle = (0.72 + Math.sin(elapsed * 4.0 + m.driftPhase) * 0.32) * m.scale * 1.15;
+          _dummy.scale.set(sparkle, sparkle, sparkle);
+        }
+        _dummy.updateMatrix();
+        ambientMesh.setMatrixAt(i, _dummy.matrix);
+      }
+      ambientMesh.instanceMatrix.needsUpdate = true;
 
       for (const c of clouds) {
         c.group.position.x = ((c.baseX + elapsed * c.speed + 72) % 144) - 72;
@@ -875,31 +1654,47 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       balloon2.position.y = 14.0 + Math.cos(elapsed * 0.8) * 1.0;
       balloon2.rotation.y = Math.cos(elapsed * 0.35) * 0.3;
 
-      const wheelPivot = ferrisWheel.userData.wheelPivot as THREE.Group | undefined;
-      const gondolas = ferrisWheel.userData.gondolas as THREE.Group[] | undefined;
-      if (wheelPivot) {
-        wheelPivot.rotation.z = elapsed * 0.25;
-        gondolas?.forEach((g) => {
-          g.rotation.z = -wheelPivot.rotation.z;
+      if (animatedLandmarks.wheelPivot) {
+        animatedLandmarks.wheelPivot.rotation.z = elapsed * 0.25;
+        animatedLandmarks.gondolas?.forEach((g) => {
+          g.rotation.z = -animatedLandmarks.wheelPivot!.rotation.z;
         });
       }
 
-      const beamPivot = lighthouse.userData.beamPivot as THREE.Group | undefined;
-      if (beamPivot) {
-        beamPivot.rotation.y = elapsed * 0.9;
+      if (animatedLandmarks.beamPivot) {
+        animatedLandmarks.beamPivot.rotation.y = elapsed * 0.9;
       }
 
-      const spout = fountain.userData.spout as THREE.Object3D | undefined;
-      if (spout) {
+      if (animatedLandmarks.spout) {
         const sPulse = 0.92 + Math.sin(elapsed * 6) * 0.14;
-        spout.scale.set(1, sPulse, 1);
+        animatedLandmarks.spout.scale.set(1, sPulse, 1);
+      }
+
+      if (animatedLandmarks.floatRing) {
+        animatedLandmarks.floatRing.position.y = 0.42 + Math.sin(elapsed * 2.2) * 0.08;
+        animatedLandmarks.floatRing.rotation.z = elapsed * 0.3;
+      }
+
+      for (const puff of animatedLandmarks.steamPuffs) {
+        const cycle = (elapsed * 0.45 + puff.offset) % 1;
+        puff.mesh.position.y = 0.65 + cycle * 2.1;
+        puff.mesh.position.x = puff.baseX + Math.sin(elapsed * 1.4 + puff.offset) * 0.28;
+        const sc = 0.65 + cycle * 0.95;
+        puff.mesh.scale.setScalar(sc);
+      }
+
+      for (const k of animatedLandmarks.koiList) {
+        const ang = elapsed * k.speed + k.phase;
+        k.mesh.position.x = Math.cos(ang) * k.radiusX;
+        k.mesh.position.z = Math.sin(ang) * k.radiusZ;
+        k.mesh.rotation.z = -ang;
       }
 
       const b1Angle = elapsed * 0.11 + 0.65;
-      sailboat1.position.set(Math.cos(b1Angle) * 48, -2.05, Math.sin(b1Angle) * 34);
+      sailboat1.position.set(Math.cos(b1Angle) * 51, -2.32, Math.sin(b1Angle) * 35.5);
       sailboat1.rotation.y = -b1Angle;
       const b2Angle = elapsed * 0.09 + 3.6;
-      sailboat2.position.set(Math.cos(b2Angle) * 51, -2.05, Math.sin(b2Angle) * 36.5);
+      sailboat2.position.set(Math.cos(b2Angle) * 54, -2.32, Math.sin(b2Angle) * 38.0);
       sailboat2.rotation.y = -b2Angle;
 
       if (animatedLandmarks.starMesh) {
@@ -914,7 +1709,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       }
 
       // Update player pawns positions, hops, squash & idle bob
-      const tileMap = buildWorldTileMap(curCourse);
+      const tileMap = cachedTileMap;
       for (let i = 0; i < 4; i++) {
         const pawn = pawnGroups.get(i);
         const anim = pawnAnims.get(i);
@@ -930,7 +1725,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         const sameTile = curPlayers.filter((pl) => pl.tileId === p.tileId);
         const slotIdx = sameTile.findIndex((pl) => pl.id === p.id);
         const slot = getPawnSlotOffset(slotIdx, sameTile.length);
-        const tilePt = tileMap.get(p.tileId) ?? tileToWorld(curCourse.tiles[0]);
+        const tilePt = tileMap.get(p.tileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
         const destX = tilePt.x + slot.dx;
         const destY = tilePt.y;
         const destZ = tilePt.z + slot.dz;
@@ -1002,9 +1797,22 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         }
       }
 
-      // Floating 3D Dice Block(s)
+      // Active turn tile halo pulse underneath current player's tile
       const activePlayer = curPlayers[curIdx];
       const activeAnim = pawnAnims.get(curIdx);
+      if (curScreen === 'playing' && activePlayer && activeAnim) {
+        const haloPt = tileMap.get(activePlayer.tileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
+        turnHaloMesh.visible = true;
+        turnHaloMesh.position.set(haloPt.x, haloPt.y + 0.055, haloPt.z);
+        const haloPulse = 1 + Math.sin(elapsed * 5.2) * 0.09;
+        turnHaloMesh.scale.setScalar(haloPulse);
+        turnHaloMat.opacity = 0.55 + Math.sin(elapsed * 5.2) * 0.25;
+        turnHaloMat.color.set(CHARACTERS[activePlayer.characterId].color);
+      } else {
+        turnHaloMesh.visible = false;
+      }
+
+      // Floating 3D Dice Block(s)
       const showDice =
         curScreen === 'title' ||
         (curScreen === 'playing' &&
@@ -1072,18 +1880,33 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           particleMesh.setMatrixAt(i, _dummy.matrix);
           continue;
         }
-        slot.vy -= 9.5 * dt;
+        slot.vy -= slot.gravity * dt;
         slot.x += slot.vx * dt;
         slot.y += slot.vy * dt;
         slot.z += slot.vz * dt;
-        const s = (1 - slot.life / slot.maxLife) * 1.1;
+        const s = (1 - slot.life / slot.maxLife) * slot.baseScale;
         _dummy.position.set(slot.x, slot.y, slot.z);
-        _dummy.rotation.set(slot.life * 6, slot.life * 4, 0);
+        _dummy.rotation.set(slot.life * 7, slot.life * 5, 0);
         _dummy.scale.set(s, s, s);
         _dummy.updateMatrix();
         particleMesh.setMatrixAt(i, _dummy.matrix);
       }
       particleMesh.instanceMatrix.needsUpdate = true;
+
+      // Update expanding shockwave rings
+      for (const sw of shockwaves) {
+        if (!sw.active) continue;
+        sw.life += dt;
+        if (sw.life >= sw.maxLife) {
+          sw.active = false;
+          sw.mesh.visible = false;
+          continue;
+        }
+        const prog = sw.life / sw.maxLife;
+        const easeOut = 1 - Math.pow(1 - prog, 3);
+        sw.mesh.scale.setScalar(0.55 + easeOut * sw.maxScale);
+        sw.mat.opacity = (1 - prog) * 0.92;
+      }
 
       // Camera Choreography with exponential damping
       const camDt = Math.min(Math.max(rawDt, 0.001), 0.14);
@@ -1100,7 +1923,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         controls.target.lerp(_desiredLook, camDamp);
         camera.lookAt(controls.target);
       } else if (curScreen === 'gameover') {
-        const goalPt = tileToWorld(curCourse.tiles[curCourse.tiles.length - 1]);
+        const goalPt = tileToWorld(curCourse.tiles[curCourse.tiles.length - 1], curCourse.id);
         const winAngle = elapsed * 0.45;
         _desiredCamPos.set(
           goalPt.x + Math.sin(winAngle) * 12,
@@ -1128,6 +1951,15 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         controls.update();
       } else {
         controls.update();
+      }
+
+      // Apply subtle damped camera shake on big impacts
+      if (shakeMag > 0.005) {
+        camera.position.x += (Math.random() - 0.5) * shakeMag * 1.4;
+        camera.position.y += (Math.random() - 0.5) * shakeMag * 1.1;
+        shakeMag *= Math.exp(-8.5 * dt);
+      } else {
+        shakeMag = 0;
       }
 
       renderer.render(scene, camera);
@@ -1170,6 +2002,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         dynamicDisposables.pop()?.dispose();
       }
       grassTex.dispose();
+      edoGroundTex.dispose();
+      stoneWallTex.dispose();
+      kawaraRoofTex.dispose();
+      buntingTex.dispose();
       cobbleTex.dispose();
       waterTex.dispose();
       woodTex.dispose();
@@ -1183,18 +2019,23 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       goldDiceData.materials.forEach((m) => m.dispose());
       oceanGeo.dispose();
       oceanMat.dispose();
+      cliffMat.dispose();
       beachMat.dispose();
       grassMat.dispose();
-      woodMat.dispose();
       rockGeo.dispose();
       rockMat.dispose();
-      trunkGeo.dispose();
-      trunkMat.dispose();
-      canopyLowGeo.dispose();
-      canopyTopGeo.dispose();
-      canopyMat.dispose();
+      isletGeo.dispose();
+      isletTopGeo.dispose();
+      isletRockMat.dispose();
+      isletGrassMat.dispose();
       particleGeo.dispose();
       particleMat.dispose();
+      shockwaveGeo.dispose();
+      shockwaves.forEach((sw) => sw.mat.dispose());
+      turnHaloGeo.dispose();
+      turnHaloMat.dispose();
+      ambientGeo.dispose();
+      ambientMat.dispose();
 
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

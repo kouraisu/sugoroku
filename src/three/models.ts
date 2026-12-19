@@ -644,11 +644,10 @@ export function createFountainGroup(): THREE.Group {
   const group = new THREE.Group();
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45 });
-  const waterMat = new THREE.MeshPhysicalMaterial({
+  const waterMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
-    roughness: 0.1,
-    metalness: 0.05,
-    clearcoat: 1.0,
+    roughness: 0.14,
+    metalness: 0.16,
   });
 
   const rim = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.28, 12, 24), stoneMat);

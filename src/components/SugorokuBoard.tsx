@@ -112,7 +112,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
               data-testid={`player-card-${player.id}`}
               className={`flex items-center gap-2 rounded-2xl border-2 px-3 py-1.5 shadow-md transition-transform ${
                 isTurn
-                  ? 'border-[#FF4757] bg-[#FFFFFF]/95 scale-[1.02]'
+                  ? 'animate-fx-turn-glow border-[#FF4757] bg-[#FFFFFF]/95 scale-[1.03]'
                   : 'border-[#0EA5E9]/25 bg-[#FFFFFF]/90'
               }`}
             >
@@ -249,7 +249,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
                 onClick={onRollDice}
                 className={`rounded-2xl px-5 py-3 font-display text-sm md:text-base font-black transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] ${
                   canHumanRoll
-                    ? 'bg-[#FF4757] text-white shadow-md hover:bg-[#E11D48] active:scale-[0.98]'
+                    ? 'animate-fx-cta bg-[#FF4757] text-white shadow-md hover:bg-[#E11D48] active:scale-[0.98]'
                     : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
                 }`}
               >

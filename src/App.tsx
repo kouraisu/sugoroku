@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Gamepad2, Pause, Volume2, VolumeX } from 'lucide-react';
 import {
   BOARD_COURSES,
+  CHARACTERS,
   CHARACTER_ORDER,
   ITEMS,
   MINIGAME_CATALOG,
@@ -34,6 +35,7 @@ import {
 import { TitleScreen } from './components/TitleScreen';
 import { SugorokuBoard } from './components/SugorokuBoard';
 import { CameraViewMode, Sugoroku3DViewport } from './components/Sugoroku3DViewport';
+import { BoardBannerEvent, BoardBannerFX, BoardFxKind } from './components/BoardBannerFX';
 import {
   BranchChoiceModal,
   MiniGameCatalogModal,
@@ -117,16 +119,54 @@ export default function App() {
   } | null>(null);
   const [showCatalog, setShowCatalog] = useState<boolean>(false);
   const [finalRankings, setFinalRankings] = useState<FinalRankingEntry[]>([]);
+  const [fxEvent, setFxEvent] = useState<BoardBannerEvent | null>(null);
+  const [activeBanner, setActiveBanner] = useState<BoardBannerEvent | null>(null);
 
+  const fxSeqRef = useRef<number>(0);
+  const bannerTimerRef = useRef<number | null>(null);
   const lastMiniGameRef = useRef<MiniGameId | null>(null);
   const minigamePlayedThisRoundRef = useRef<boolean>(false);
   const timersRef = useRef<number[]>([]);
 
   const course = BOARD_COURSES[courseId];
 
+  const emitFx = useCallback(
+    (
+      kind: BoardFxKind,
+      playerIndex: number,
+      title: string,
+      opts?: { subtitle?: string; accent?: string; valueText?: string; durationMs?: number },
+    ) => {
+      fxSeqRef.current += 1;
+      const evt: BoardBannerEvent = {
+        seq: fxSeqRef.current,
+        kind,
+        playerIndex,
+        title,
+        subtitle: opts?.subtitle,
+        accent: opts?.accent,
+        valueText: opts?.valueText,
+      };
+      setFxEvent(evt);
+      setActiveBanner(evt);
+      if (bannerTimerRef.current !== null) {
+        clearTimeout(bannerTimerRef.current);
+      }
+      bannerTimerRef.current = window.setTimeout(() => {
+        setActiveBanner((cur) => (cur?.seq === evt.seq ? null : cur));
+      }, opts?.durationMs ?? 1800);
+    },
+    [],
+  );
+
   const clearScheduledTimers = useCallback(() => {
     timersRef.current.forEach((id) => clearTimeout(id));
     timersRef.current = [];
+    if (bannerTimerRef.current !== null) {
+      clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setActiveBanner(null);
   }, []);
 
   const scheduleTimer = useCallback((fn: () => void, ms: number) => {
@@ -175,7 +215,12 @@ export default function App() {
     setStatusMessage(`${freshPlayers[0].name} のターン！サイコロを振ってください`);
     setScreenState('playing');
     sound.playSuccess();
-  }, [clearScheduledTimers, playerConfigs, playerCount]);
+    emitFx('turn_start', 0, 'ゲームスタート！', {
+      subtitle: `${freshPlayers[0].name} のターン`,
+      accent: CHARACTERS[freshPlayers[0].characterId].color,
+      durationMs: 1350,
+    });
+  }, [clearScheduledTimers, emitFx, playerConfigs, playerCount]);
 
   // Support ?autostart=1 for deterministic verification & quick play
   useEffect(() => {
@@ -195,8 +240,17 @@ export default function App() {
       const rankings = calculateFinalRankings(updated);
       setPlayers(updated);
       setFinalRankings(rankings);
+      const winnerIdx = Math.max(0, currentPlayers.findIndex((p) => p.id === winnerId));
+      const winner = updated[winnerIdx];
       setScreenState('gameover');
       sound.playFanfare();
+      sound.playFirework();
+      emitFx('goal', winnerIdx, 'ゴール!!', {
+        subtitle: winner ? `${winner.name} が優勝！` : 'フィニッシュ！',
+        accent: '#EAB308',
+        valueText: 'GOAL!',
+        durationMs: 2200,
+      });
 
       setStats((prev) => {
         const next: PersistedStats = {
@@ -209,7 +263,7 @@ export default function App() {
         return next;
       });
     },
-    [],
+    [emitFx],
   );
 
   const advanceTurn = useCallback(
@@ -239,9 +293,16 @@ export default function App() {
       setCurrentPlayerIndex(nextIndex);
       setPhase('ready');
       setDiceBonus(0);
-      setStatusMessage(`${latestPlayers[nextIndex].name} のターン！`);
+      const nextPlayer = latestPlayers[nextIndex];
+      setStatusMessage(`${nextPlayer.name} のターン！`);
+      sound.playTurnStart();
+      emitFx('turn_start', nextIndex, `${nextPlayer.name} のターン`, {
+        subtitle: wrappedRound ? `ラウンド ${turnNumber + 1}` : undefined,
+        accent: CHARACTERS[nextPlayer.characterId].color,
+        durationMs: 1100,
+      });
     },
-    [],
+    [emitFx, turnNumber],
   );
 
   const launchBoardMiniGame = useCallback(() => {
@@ -265,12 +326,18 @@ export default function App() {
       if (tile.type === 'plus') {
         const gain = tile.value ?? 10;
         sound.playCoin();
+        emitFx('plus', actorIdx, 'ごほうびマス！', {
+          subtitle: actor.name,
+          accent: '#10B981',
+          valueText: `+${gain}`,
+          durationMs: 1200,
+        });
         const updated = currentPlayers.map((p, idx) =>
           idx === actorIdx ? { ...p, coins: p.coins + gain } : p,
         );
         setPlayers(updated);
         setStatusMessage(`${actor.name} はごほうびマスで +${gain} コイン獲得！`);
-        scheduleTimer(() => advanceTurn(updated, actorIdx), 950);
+        scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
         return;
       }
 
@@ -278,21 +345,33 @@ export default function App() {
         const loss = tile.value ?? 10;
         if (actor.shielded) {
           sound.playSuccess();
+          emitFx('shield', actorIdx, '厄除け成功！', {
+            subtitle: `${actor.name} はお守りで防いだ！`,
+            accent: '#14B8A6',
+            valueText: 'GUARD',
+            durationMs: 1250,
+          });
           const updated = currentPlayers.map((p, idx) =>
             idx === actorIdx ? { ...p, shielded: false } : p,
           );
           setPlayers(updated);
           setStatusMessage(`${actor.name} は厄除けお守りでマイナスを防いだ！`);
-          scheduleTimer(() => advanceTurn(updated, actorIdx), 950);
+          scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
           return;
         }
         sound.playMinus();
+        emitFx('minus', actorIdx, 'ハプニング！', {
+          subtitle: actor.name,
+          accent: '#EF4444',
+          valueText: `-${loss}`,
+          durationMs: 1200,
+        });
         const updated = currentPlayers.map((p, idx) =>
           idx === actorIdx ? { ...p, coins: Math.max(0, p.coins - loss) } : p,
         );
         setPlayers(updated);
         setStatusMessage(`${actor.name} はハプニングで -${loss} コイン失った…`);
-        scheduleTimer(() => advanceTurn(updated, actorIdx), 950);
+        scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
         return;
       }
 
@@ -300,36 +379,58 @@ export default function App() {
         sound.playCoin();
         if (actor.items.length < 3) {
           const itemId = pickRandomItem();
+          emitFx('item', actorIdx, 'アイテムGET！', {
+            subtitle: `${actor.name} · ${ITEMS[itemId].name}`,
+            accent: '#F59E0B',
+            durationMs: 1300,
+          });
           const updated = currentPlayers.map((p, idx) =>
             idx === actorIdx ? { ...p, items: [...p.items, itemId] } : p,
           );
           setPlayers(updated);
           setStatusMessage(`${actor.name} は宝箱から「${ITEMS[itemId].name}」を手に入れた！`);
-          scheduleTimer(() => advanceTurn(updated, actorIdx), 1000);
+          scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
         } else {
+          emitFx('plus', actorIdx, '宝箱ボーナス！', {
+            subtitle: `${actor.name}（持ち物満杯）`,
+            accent: '#F59E0B',
+            valueText: '+15',
+            durationMs: 1200,
+          });
           const updated = currentPlayers.map((p, idx) =>
             idx === actorIdx ? { ...p, coins: p.coins + 15 } : p,
           );
           setPlayers(updated);
           setStatusMessage(`${actor.name} の持ち物がいっぱいなので +15 コイン獲得！`);
-          scheduleTimer(() => advanceTurn(updated, actorIdx), 1000);
+          scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
         }
         return;
       }
 
       if (tile.type === 'warp' && tile.warpToId !== undefined) {
-        sound.playSuccess();
+        sound.playWarp();
+        emitFx('warp', actorIdx, '鳥居ワープ！', {
+          subtitle: `${actor.name} が一気に移動！`,
+          accent: '#8B5CF6',
+          valueText: 'WARP',
+          durationMs: 1350,
+        });
         const destId = tile.warpToId;
         const updated = currentPlayers.map((p, idx) =>
           idx === actorIdx ? { ...p, tileId: destId } : p,
         );
         setPlayers(updated);
         setStatusMessage(`${actor.name} は不思議な鳥居で一気にワープ！`);
-        scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
+        scheduleTimer(() => advanceTurn(updated, actorIdx), 1150);
         return;
       }
 
       if (tile.type === 'shop') {
+        emitFx('shop', actorIdx, 'お祭り道具屋', {
+          subtitle: actor.name,
+          accent: '#F97316',
+          durationMs: 1100,
+        });
         if (actor.isCpu) {
           if (actor.coins >= 15 && actor.items.length < 3) {
             sound.playCoin();
@@ -353,7 +454,13 @@ export default function App() {
       }
 
       if (tile.type === 'event') {
+        sound.playEventFlourish();
         const outcome = generateFestivalEvent();
+        emitFx('event', actorIdx, outcome.title, {
+          subtitle: actor.name,
+          accent: '#EC4899',
+          durationMs: 1300,
+        });
         if (actor.isCpu) {
           const updated = currentPlayers.map((p, idx) => {
             if (idx !== actorIdx) return p;
@@ -370,7 +477,7 @@ export default function App() {
           });
           setPlayers(updated);
           setStatusMessage(`${actor.name}: ${outcome.title}`);
-          scheduleTimer(() => advanceTurn(updated, actorIdx), 1050);
+          scheduleTimer(() => advanceTurn(updated, actorIdx), 1150);
         } else {
           setPendingEvent(outcome);
           setPhase('tile_event');
@@ -380,18 +487,30 @@ export default function App() {
       }
 
       if (tile.type === 'minigame' || tile.type === 'duel') {
+        sound.playEventFlourish();
+        emitFx(
+          tile.type === 'duel' ? 'duel' : 'minigame',
+          actorIdx,
+          tile.type === 'duel' ? '大勝負マス！' : 'ミニゲーム開戦！',
+          {
+            subtitle: `${actor.name} がトリガー！`,
+            accent: tile.type === 'duel' ? '#E11D48' : '#2563EB',
+            valueText: tile.type === 'duel' ? 'DUEL!' : 'GO!',
+            durationMs: 1000,
+          },
+        );
         setStatusMessage(
           tile.type === 'duel'
             ? `${actor.name} が大勝負マスに停止！ミニゲーム開戦！`
             : `${actor.name} がミニゲームマスに停止！全員で勝負！`,
         );
-        scheduleTimer(() => launchBoardMiniGame(), 650);
+        scheduleTimer(() => launchBoardMiniGame(), 800);
         return;
       }
 
       scheduleTimer(() => advanceTurn(currentPlayers, actorIdx), 700);
     },
-    [advanceTurn, course, finishMatchWithGoal, launchBoardMiniGame, scheduleTimer],
+    [advanceTurn, course, emitFx, finishMatchWithGoal, launchBoardMiniGame, scheduleTimer],
   );
 
   const animateStepSequence = useCallback(
@@ -503,10 +622,23 @@ export default function App() {
           : p,
       );
       setPlayers(clearedPlayers);
+      const isHighRoll = rolled.dice.length > 1 ? rolled.total >= 10 : rolled.total >= 5;
+      sound.playDiceResult(isHighRoll);
+      emitFx(
+        'roll_result',
+        currentPlayerIndex,
+        isHighRoll ? '大当たり！' : `${actor.name} の出目`,
+        {
+          subtitle: rolled.bonus > 0 ? `サイコロ＋ボーナス${rolled.bonus}` : undefined,
+          accent: CHARACTERS[actor.characterId].color,
+          valueText: `${rolled.total}`,
+          durationMs: 1100,
+        },
+      );
       setStatusMessage(`${actor.name} の出目は ${rolled.total}！`);
       animateStepSequence(actor.tileId, rolled.total, clearedPlayers, currentPlayerIndex);
     }, 520);
-  }, [animateStepSequence, currentPlayerIndex, phase, players, scheduleTimer, screenState]);
+  }, [animateStepSequence, currentPlayerIndex, emitFx, phase, players, scheduleTimer, screenState]);
 
   // CPU Turn Auto-Trigger
   useEffect(() => {
@@ -541,6 +673,13 @@ export default function App() {
           return p;
         });
         setPlayers(updated);
+        sound.playWarp();
+        emitFx('warp', currentPlayerIndex, '入れ替えの術！', {
+          subtitle: `${actor.name} ⇄ ${target.name}`,
+          accent: '#8B5CF6',
+          valueText: 'SWAP!',
+          durationMs: 1350,
+        });
         setStatusMessage(`${actor.name} は入れ替えの術で ${target.name} と場所を交代！`);
         return;
       }
@@ -562,6 +701,12 @@ export default function App() {
       }
     });
     setPlayers(updated);
+    emitFx(itemId === 'golden_coin' ? 'plus' : 'item', currentPlayerIndex, `${ITEMS[itemId].name} 発動！`, {
+      subtitle: actor.name,
+      accent: '#F59E0B',
+      valueText: itemId === 'golden_coin' ? '+20' : itemId === 'power_plus3' ? '+3' : undefined,
+      durationMs: 1200,
+    });
     setStatusMessage(`${actor.name} は「${ITEMS[itemId].name}」を使った！`);
   };
 
@@ -734,7 +879,14 @@ export default function App() {
         diceValues={diceValues}
         cameraMode={cameraMode}
         isModalBlocking={isModalBlocking}
+        fxEvent={fxEvent}
         onDiceClick={handleRollDice}
+      />
+
+      {/* Celebratory Banners & Victory Confetti */}
+      <BoardBannerFX
+        banner={screenState === 'playing' || screenState === 'gameover' ? activeBanner : null}
+        showConfetti={screenState === 'gameover'}
       />
 
       {screenState === 'title' ? (

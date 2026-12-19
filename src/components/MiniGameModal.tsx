@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
-import { Award, Play, Trophy, X } from 'lucide-react';
-import { CHARACTERS, MINIGAME_CATALOG } from '../game/boardData';
+import React, { useMemo, useState } from 'react';
+import { Award, Play, Trophy, Users, X } from 'lucide-react';
+import { CHARACTERS, CHARACTER_ORDER, MINIGAME_CATALOG } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
-import { resolveMiniGameRewards, simulateCpuMiniGameScore } from '../game/rules';
+import { createInitialPlayers, resolveMiniGameRewards, simulateCpuMiniGameScore } from '../game/rules';
 import { sound } from '../game/sound';
 import { MiniGameId, MiniGameParticipantResult, PlayerState } from '../game/types';
 import { MochiMashGame, TimeStopGame, DarumaDropGame } from './minigames/MochiAndTimingGames';
@@ -34,12 +34,27 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   onClosePractice,
 }) => {
   const meta = MINIGAME_CATALOG.find((m) => m.id === miniGameId) ?? MINIGAME_CATALOG[0];
+  const isSharedAllPlayerGame = miniGameId === 'balloon_pump';
+
+  const balloonParticipants = useMemo<PlayerState[]>(() => {
+    if (!isPracticeMode) return players;
+    const base = createInitialPlayers(
+      CHARACTER_ORDER.map((cid, idx) => ({
+        name: idx === 0 ? players[0]?.name || 'あなた' : CHARACTERS[cid].name,
+        characterId: cid,
+        isCpu: idx !== 0,
+      })),
+    );
+    return base;
+  }, [isPracticeMode, players]);
+
   const humanPlayers = isPracticeMode
     ? [players[0]]
     : players.filter((p) => !p.isCpu);
 
   const [step, setStep] = useState<'intro' | 'playing' | 'results'>('intro');
   const [humanIdx, setHumanIdx] = useState(0);
+  const [practiceRunKey, setPracticeRunKey] = useState(0);
   const [scoresByPlayerId, setScoresByPlayerId] = useState<Record<number, number>>({});
   const [finalResults, setFinalResults] = useState<MiniGameParticipantResult[]>([]);
 
@@ -75,8 +90,17 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     setStep('results');
   };
 
+  const handleAllParticipantsFinish = (allScores: Record<number, number>) => {
+    const activeRoster = isPracticeMode ? balloonParticipants : players;
+    const resolved = resolveMiniGameRewards(activeRoster, allScores);
+    setScoresByPlayerId(allScores);
+    setFinalResults(resolved);
+    sound.playFanfare();
+    setStep('results');
+  };
+
   const renderActiveMiniGame = () => {
-    const key = `${miniGameId}-${currentHuman.id}-${humanIdx}`;
+    const key = `${miniGameId}-${currentHuman.id}-${humanIdx}-${practiceRunKey}`;
     switch (miniGameId) {
       case 'mochi_mash':
         return <MochiMashGame key={key} onFinish={handleHumanFinish} />;
@@ -97,9 +121,17 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
       case 'taiko_rhythm':
         return <TaikoRhythmGame key={key} onFinish={handleHumanFinish} />;
       case 'balloon_pump':
-        return <BalloonPumpGame key={key} onFinish={handleHumanFinish} />;
+        return (
+          <BalloonPumpGame
+            key={`${miniGameId}-shared-${practiceRunKey}`}
+            participants={balloonParticipants}
+            onFinishAll={handleAllParticipantsFinish}
+          />
+        );
     }
   };
+
+  const resultRoster = isSharedAllPlayerGame && isPracticeMode ? balloonParticipants : players;
 
   return (
     <div
@@ -110,7 +142,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
       data-minigame-id={miniGameId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
     >
-      <div className="w-full max-w-3xl rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 md:p-6 shadow-2xl">
+      <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 md:p-6 shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#1F2421]/10">
           <div>
@@ -136,10 +168,18 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
         {/* Intro Screen */}
         {step === 'intro' && (
           <div className="py-5 space-y-5 text-center">
-            {!isPracticeMode && humanPlayers.length > 1 && (
-              <div className="inline-flex items-center gap-2 rounded-xl border border-[#D9381E]/30 bg-[#FEF2EE] px-4 py-2 text-sm font-black text-[#D9381E]">
-                <span>次は {currentHuman.name} の挑戦！</span>
+            {isSharedAllPlayerGame ? (
+              <div className="inline-flex items-center gap-2 rounded-xl border border-[#2E7D5B]/30 bg-[#E8F3EE] px-4 py-2 text-sm font-black text-[#1B5E42]">
+                <Users className="h-4 w-4" />
+                <span>全員同時参加バトル！（{balloonParticipants.length}人）</span>
               </div>
+            ) : (
+              !isPracticeMode &&
+              humanPlayers.length > 1 && (
+                <div className="inline-flex items-center gap-2 rounded-xl border border-[#D9381E]/30 bg-[#FEF2EE] px-4 py-2 text-sm font-black text-[#D9381E]">
+                  <span>次は {currentHuman.name} の挑戦！</span>
+                </div>
+              )
             )}
             <p className="mx-auto max-w-md text-sm md:text-base leading-relaxed text-[#1F2421]">
               {meta.subtitle}
@@ -176,7 +216,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
         {step === 'results' && (
           <div className="py-4 space-y-4">
             {isPracticeMode ? (
-              <div className="text-center space-y-4 py-3">
+              <div className="text-center space-y-4 py-2">
                 <div className="inline-flex items-center gap-2 text-sm font-bold text-[#B46218]">
                   <Award className="h-5 w-5" />
                   <span>フリープレイ結果</span>
@@ -185,11 +225,46 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                   {scoresByPlayerId[currentHuman.id] ?? 0}
                   <span className="ml-1 text-lg text-[#57605A]">{meta.scoreUnit}</span>
                 </div>
+
+                {isSharedAllPlayerGame && finalResults.length > 0 && (
+                  <div className="mx-auto max-w-md space-y-1.5 text-left">
+                    {finalResults.map((res) => {
+                      const p = resultRoster.find((pl) => pl.id === res.playerId);
+                      if (!p) return null;
+                      const char = CHARACTERS[p.characterId];
+                      return (
+                        <div
+                          key={p.id}
+                          className={`flex items-center justify-between rounded-xl border px-3 py-2 ${
+                            res.rank === 1
+                              ? 'border-[#D99B26] bg-[#FEF6E4]'
+                              : 'border-[#1F2421]/12 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-num text-sm font-black w-7">{res.rank}位</span>
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: char.color }}
+                            />
+                            <span className="text-sm font-bold text-[#1F2421]">{p.name}</span>
+                          </div>
+                          <span className="font-num text-sm font-black text-[#1F2421]">
+                            {res.score} {meta.scoreUnit}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="flex justify-center gap-3 pt-2">
                   <button
                     type="button"
                     onClick={() => {
                       setScoresByPlayerId({});
+                      setFinalResults([]);
+                      setPracticeRunKey((k) => k + 1);
                       setStep('playing');
                     }}
                     className="rounded-xl bg-[#D9381E] px-6 py-3 font-display text-sm font-black text-white hover:bg-[#C02E16]"
@@ -213,7 +288,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                 </div>
                 <div className="space-y-2">
                   {finalResults.map((res) => {
-                    const p = players.find((pl) => pl.id === res.playerId)!;
+                    const p = resultRoster.find((pl) => pl.id === res.playerId)!;
                     const char = CHARACTERS[p.characterId];
                     return (
                       <div
