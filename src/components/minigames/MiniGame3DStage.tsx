@@ -22,6 +22,7 @@ interface MiniGame3DStageProps {
   testId?: string;
   skyHex?: number;
   className?: string;
+  timeScale?: number;
   onSetup: (ctx: MiniGame3DContext) => MiniGame3DHooks;
 }
 
@@ -45,11 +46,14 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
   testId,
   skyHex = 0xbae6fd,
   className = 'h-64 sm:h-72 w-full',
+  timeScale = 1,
   onSetup,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const setupRef = useRef(onSetup);
   setupRef.current = onSetup;
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
 
   useEffect(() => {
     const container = mountRef.current;
@@ -192,11 +196,15 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
     function loop() {
       if (disposed) return;
       const now = performance.now();
-      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
+      const rawDt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
       lastTime = now;
-      elapsed += dt;
-
-      hooks.onFrame(dt, elapsed);
+      const ts = Math.max(0.1, Math.min(6, timeScaleRef.current));
+      const subSteps = ts > 1.5 ? Math.min(4, Math.ceil(ts)) : 1;
+      const subDt = (rawDt * ts) / subSteps;
+      for (let s = 0; s < subSteps; s++) {
+        elapsed += subDt;
+        hooks.onFrame(subDt, elapsed);
+      }
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {

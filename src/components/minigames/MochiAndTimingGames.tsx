@@ -1,32 +1,95 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { CHARACTERS } from '../../game/boardData';
 import { sound } from '../../game/sound';
-import { createDarumaFaceTexture, createWoodBoardTexture } from '../../three/textures';
+import { CpuDifficulty, PlayerState } from '../../game/types';
+import { createCharacterPawnGroup } from '../../three/models';
+import {
+  createContactShadowTexture,
+  createDarumaFaceTexture,
+  createWoodBoardTexture,
+} from '../../three/textures';
 import { MiniGame3DStage } from './MiniGame3DStage';
 
 export interface MiniGamePlayProps {
   onFinish: (score: number) => void;
+  player: PlayerState;
+  rivalPlayers?: PlayerState[];
+  isCpuControlled?: boolean;
+  cpuDifficulty?: CpuDifficulty;
+  timeScale?: 1 | 2 | 4;
 }
 
 /* 1. 連打で餅つき！ (3D) */
-export const MochiMashGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [timeLeft, setTimeLeft] = useState(8.0);
   const [count, setCount] = useState(0);
   const [bombActive, setBombActive] = useState(false);
-  const [feedback, setFeedback] = useState('連打で美味しいお餅をつこう！');
+  const [cpuFlash, setCpuFlash] = useState(false);
+  const [feedback, setFeedback] = useState(
+    isCpuControlled ? `${player.name} が餅つきに挑戦中…` : '連打で美味しいお餅をつこう！',
+  );
 
   const countRef = useRef(0);
   const finishedRef = useRef(false);
   const bombRef = useRef(false);
   const hammerAnimRef = useRef(0);
   const squashRef = useRef(0);
+  const recoilRef = useRef(0);
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
+  const strikeRef = useRef<() => void>(() => {});
+
+  const strike = () => {
+    if (finishedRef.current) return;
+    hammerAnimRef.current = 1.0;
+
+    if (bombRef.current) {
+      sound.playFail();
+      recoilRef.current = 1.0;
+      countRef.current = Math.max(0, countRef.current - 3);
+      setCount(countRef.current);
+      setFeedback('ドカン！ -3回！');
+    } else {
+      sound.playDrum('don');
+      squashRef.current = 1.0;
+      countRef.current += 1;
+      setCount(countRef.current);
+    }
+    if (isCpuControlled) {
+      setCpuFlash(true);
+      window.setTimeout(() => setCpuFlash(false), 90);
+    }
+  };
+  strikeRef.current = strike;
 
   useEffect(() => {
-    const start = performance.now();
+    let lastNow = performance.now();
+    let elapsed = 0;
+    let nextCpuTap =
+      cpuDifficulty === 'hard'
+        ? 0.16 + Math.random() * 0.08
+        : cpuDifficulty === 'easy'
+          ? 0.34 + Math.random() * 0.14
+          : 0.22 + Math.random() * 0.1;
+    let bombMistakeDone1 = false;
+    let bombMistakeDone2 = false;
+    const mistakeProb = cpuDifficulty === 'hard' ? 0.06 : cpuDifficulty === 'easy' ? 0.48 : 0.22;
     let raf = 0;
 
     const tick = (now: number) => {
-      const elapsed = (now - start) / 1000;
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      elapsed += rawDt * timeScaleRef.current;
+
       const rem = Math.max(0, 8.0 - elapsed);
       setTimeLeft(rem);
 
@@ -37,9 +100,30 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
         setFeedback(inBomb ? '爆弾出現！今は叩くな！' : '今だ！連打連打！');
       }
 
+      if (isCpuControlled && !finishedRef.current && rem > 0.05) {
+        if (elapsed >= nextCpuTap) {
+          const interval =
+            cpuDifficulty === 'hard'
+              ? 0.145 + Math.random() * 0.065
+              : cpuDifficulty === 'easy'
+                ? 0.30 + Math.random() * 0.16
+                : 0.21 + Math.random() * 0.1;
+          nextCpuTap = elapsed + interval;
+          if (!inBomb) {
+            strikeRef.current();
+          } else if (elapsed < 4.5 && !bombMistakeDone1 && Math.random() < mistakeProb) {
+            bombMistakeDone1 = true;
+            strikeRef.current();
+          } else if (elapsed >= 5.0 && !bombMistakeDone2 && Math.random() < mistakeProb) {
+            bombMistakeDone2 = true;
+            strikeRef.current();
+          }
+        }
+      }
+
       if (rem <= 0 && !finishedRef.current) {
         finishedRef.current = true;
-        onFinish(Math.max(0, countRef.current));
+        finishRef.current(Math.max(0, countRef.current));
         return;
       }
       raf = requestAnimationFrame(tick);
@@ -47,35 +131,19 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [onFinish]);
-
-  const strike = () => {
-    if (finishedRef.current) return;
-    hammerAnimRef.current = 1.0;
-
-    if (bombRef.current) {
-      sound.playFail();
-      countRef.current = Math.max(0, countRef.current - 3);
-      setCount(countRef.current);
-      setFeedback('ドカン！ -3回！');
-    } else {
-      sound.playDrum('don');
-      squashRef.current = 1.0;
-      countRef.current += 1;
-      setCount(countRef.current);
-    }
-  };
+  }, [cpuDifficulty, isCpuControlled]);
 
   useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        if (!e.repeat) strike();
+        if (!e.repeat) strikeRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isCpuControlled]);
 
   return (
     <div className="flex flex-col items-center gap-3 py-1 select-none">
@@ -94,7 +162,8 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <MiniGame3DStage
         ariaLabel="3D餅つきステージ"
         skyHex={0xfef3c7}
-        className="h-60 sm:h-64 w-full max-w-xl cursor-pointer"
+        timeScale={timeScale}
+        className={`h-60 sm:h-64 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-pointer'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
           camera.position.set(0, 3.6, 6.2);
           camera.lookAt(0, 1.05, 0);
@@ -187,14 +256,36 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           malletPivot.add(handle, head);
           scene.add(malletPivot);
 
+          // Active Player 3D Character Pawn standing right beside the Usu
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const pawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          pawn.scale.setScalar(1.38);
+          pawn.position.set(1.95, 0, 0.25);
+          pawn.rotation.y = -Math.PI * 0.42;
+          scene.add(pawn);
+          const pawnBody = pawn.getObjectByName('bodyGroup') ?? pawn;
+
           return {
             onPointerDown: () => strike(),
             onFrame: (dt, elapsed) => {
               hammerAnimRef.current = Math.max(0, hammerAnimRef.current - dt * 8.5);
               squashRef.current = Math.max(0, squashRef.current - dt * 6.0);
+              recoilRef.current = Math.max(0, recoilRef.current - dt * 3.2);
 
               const swing = hammerAnimRef.current > 0 ? Math.sin(hammerAnimRef.current * Math.PI) : 0;
               malletPivot.rotation.z = -0.62 + swing * 1.12;
+
+              // Animate player character swinging & hopping with every strike
+              const recoil = recoilRef.current;
+              pawn.position.y = swing * 0.32 + Math.abs(Math.sin(elapsed * 4.2)) * 0.05;
+              pawn.position.x = 1.95 + recoil * 0.45;
+              pawnBody.rotation.z = swing * 0.24 - recoil * 0.52;
+              pawnBody.scale.set(
+                1 + squashRef.current * 0.14,
+                1 - squashRef.current * 0.16,
+                1 + squashRef.current * 0.14,
+              );
 
               const isBomb = bombRef.current;
               bombGroup.visible = isBomb;
@@ -219,71 +310,126 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <button
         type="button"
         data-testid="mochi-hit-btn"
+        disabled={isCpuControlled}
         onClick={strike}
-        className={`w-full max-w-md rounded-xl border-2 py-3 font-display text-base font-black shadow-sm transition-transform active:scale-95 ${
+        className={`w-full max-w-md rounded-xl border-2 py-3 font-display text-base font-black shadow-sm transition-transform ${
+          cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
+        } ${
           bombActive
             ? 'border-[#C93B2B] bg-[#FCECEC] text-[#9B2418]'
             : 'border-[#1F2421] bg-[#D9381E] text-white hover:bg-[#C02E16]'
         }`}
       >
-        {bombActive ? 'ストップ！爆弾が消えるまで待て！' : 'お餅を叩く！(連打 / Space)'}
+        {isCpuControlled
+          ? bombActive
+            ? `AI様子見中（爆弾出現）`
+            : `AIが連打中！ (${player.name})`
+          : bombActive
+            ? 'ストップ！爆弾が消えるまで待て！'
+            : 'お餅を叩く！(連打 / Space)'}
       </button>
     </div>
   );
 };
 
 /* 2. ピッタリ！タイムストップ (3D) */
-export const TimeStopGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [targetSec] = useState(() => [4.5, 5.0, 5.5, 6.0][Math.floor(Math.random() * 4)]);
   const [elapsed, setElapsed] = useState(0);
   const [stoppedTime, setStoppedTime] = useState<number | null>(null);
-  const startRef = useRef(performance.now());
+  const virtualSecRef = useRef(0);
   const stoppedRef = useRef(false);
   const stoppedValRef = useRef<number | null>(null);
+  const scoreOutcomeRef = useRef<number | null>(null);
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
+  const finishTimerRef = useRef<number | null>(null);
+
+  const cpuStopTargetRef = useRef<number>((() => {
+    const sign = Math.random() < 0.5 ? -1 : 1;
+    const err =
+      cpuDifficulty === 'hard'
+        ? 0.08 + Math.random() * 0.24
+        : cpuDifficulty === 'easy'
+          ? 0.52 + Math.random() * 0.72
+          : 0.26 + Math.random() * 0.42;
+    return Math.max(2.0, targetSec + sign * err);
+  })());
+
+  const handleStopRef = useRef<() => void>(() => {});
+  const handleStop = () => {
+    if (stoppedRef.current) return;
+    stoppedRef.current = true;
+    const finalSec = virtualSecRef.current;
+    stoppedValRef.current = finalSec;
+    setStoppedTime(finalSec);
+    const diff = Math.abs(finalSec - targetSec);
+    const score = Math.max(0, Math.round(100 - diff * 45));
+    scoreOutcomeRef.current = score;
+    if (score >= 80) sound.playSuccess();
+    else sound.playStep();
+    finishTimerRef.current = window.setTimeout(
+      () => finishRef.current(score),
+      Math.max(300, Math.round(1300 / timeScaleRef.current)),
+    );
+  };
+  handleStopRef.current = handleStop;
 
   useEffect(() => {
-    startRef.current = performance.now();
+    let lastNow = performance.now();
+    virtualSecRef.current = 0;
     let raf = 0;
     const tick = (now: number) => {
       if (stoppedRef.current) return;
-      const sec = (now - startRef.current) / 1000;
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      virtualSecRef.current += rawDt * timeScaleRef.current;
+      const sec = virtualSecRef.current;
       setElapsed(sec);
+
+      if (isCpuControlled && sec >= cpuStopTargetRef.current) {
+        handleStopRef.current();
+        return;
+      }
+
       if (sec >= targetSec + 4.0) {
         stoppedRef.current = true;
         stoppedValRef.current = sec;
         setStoppedTime(sec);
-        setTimeout(() => onFinish(0), 1000);
+        finishTimerRef.current = window.setTimeout(
+          () => finishRef.current(0),
+          Math.max(250, Math.round(1000 / timeScaleRef.current)),
+        );
         return;
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [onFinish, targetSec]);
-
-  const handleStop = () => {
-    if (stoppedRef.current) return;
-    stoppedRef.current = true;
-    const finalSec = (performance.now() - startRef.current) / 1000;
-    stoppedValRef.current = finalSec;
-    setStoppedTime(finalSec);
-    const diff = Math.abs(finalSec - targetSec);
-    const score = Math.max(0, Math.round(100 - diff * 45));
-    if (score >= 80) sound.playSuccess();
-    else sound.playStep();
-    setTimeout(() => onFinish(score), 1300);
-  };
+    return () => {
+      cancelAnimationFrame(raf);
+      if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+    };
+  }, [isCpuControlled, targetSec]);
 
   useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        if (!e.repeat) handleStop();
+        if (!e.repeat) handleStopRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isCpuControlled]);
 
   const isHidden = stoppedTime === null && elapsed > 1.6;
 
@@ -308,7 +454,8 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <MiniGame3DStage
         ariaLabel="3D大時計ステージ"
         skyHex={0xe0f2fe}
-        className="h-56 sm:h-64 w-full max-w-xl"
+        timeScale={timeScale}
+        className={`h-56 sm:h-64 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : ''}`}
         onSetup={({ scene, camera, track }) => {
           camera.position.set(0, 2.2, 6.2);
           camera.lookAt(0, 1.5, 0);
@@ -372,10 +519,22 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           shutterR.position.set(2.6, 2.0, 0.28);
           scene.add(shutterL, shutterR);
 
+          // Active Player 3D Character Pawn reacting beside the giant clock
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const pawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          pawn.scale.setScalar(1.32);
+          pawn.position.set(-2.35, 0, 1.05);
+          pawn.rotation.y = 0.42;
+          scene.add(pawn);
+          const pawnBody = pawn.getObjectByName('bodyGroup') ?? pawn;
+
           return {
-            onPointerDown: () => handleStop(),
-            onFrame: (dt) => {
-              const sec = stoppedValRef.current ?? (performance.now() - startRef.current) / 1000;
+            onPointerDown: () => {
+              if (!isCpuControlled) handleStopRef.current();
+            },
+            onFrame: (dt, elapsedNow) => {
+              const sec = stoppedValRef.current ?? virtualSecRef.current;
               handPivot.rotation.z = -(sec / 6.0) * Math.PI * 2;
               gearL.rotation.z += dt * 1.6;
               gearR.rotation.z -= dt * 1.6;
@@ -385,6 +544,20 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
               const k = 1 - Math.exp(-10 * dt);
               shutterL.position.x = THREE.MathUtils.lerp(shutterL.position.x, -targetX, k);
               shutterR.position.x = THREE.MathUtils.lerp(shutterR.position.x, targetX, k);
+
+              const outcome = scoreOutcomeRef.current;
+              if (outcome !== null) {
+                if (outcome >= 70) {
+                  pawn.position.y = Math.abs(Math.sin(elapsedNow * 10)) * 0.52;
+                  pawnBody.rotation.z = Math.sin(elapsedNow * 12) * 0.14;
+                } else {
+                  pawn.position.y = 0;
+                  pawnBody.rotation.x = THREE.MathUtils.lerp(pawnBody.rotation.x, 0.35, k);
+                }
+              } else {
+                pawn.position.y = Math.abs(Math.sin(elapsedNow * (closed ? 8 : 4))) * (closed ? 0.16 : 0.08);
+                pawnBody.rotation.z = Math.sin(elapsedNow * (closed ? 10 : 3.5)) * 0.08;
+              }
             },
           };
         }}
@@ -392,47 +565,53 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
       <button
         type="button"
-        disabled={stoppedTime !== null}
+        disabled={isCpuControlled || stoppedTime !== null}
         onClick={handleStop}
-        className="w-64 rounded-xl bg-[#D9381E] py-3.5 font-display text-lg font-black text-white shadow-sm hover:bg-[#C02E16] disabled:opacity-50"
+        className={`w-64 rounded-xl py-3.5 font-display text-lg font-black text-white shadow-sm disabled:opacity-65 ${
+          stoppedTime !== null ? 'bg-[#2E7D5B]' : 'bg-[#D9381E] hover:bg-[#C02E16]'
+        }`}
       >
-        ここでストップ！(Space)
+        {isCpuControlled
+          ? stoppedTime !== null
+            ? `ストップ！ (${Math.max(0, Math.round(100 - Math.abs(stoppedTime - targetSec) * 45))}点)`
+            : `AIが心でカウント中…`
+          : 'ここでストップ！(Space)'}
       </button>
     </div>
   );
 };
 
 /* 3. バランス！だるま落とし (3D) */
-export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [round, setRound] = useState(0);
   const [pos, setPos] = useState(50);
   const [score, setScore] = useState(0);
-  const [message, setMessage] = useState('緑のゾーンで小槌を振ろう！');
+  const [cpuFlash, setCpuFlash] = useState(false);
+  const [message, setMessage] = useState(
+    isCpuControlled ? `${player.name} が狙いを定め中…` : '緑のゾーンで小槌を振ろう！',
+  );
   const posRef = useRef(50);
   const scoreRef = useRef(0);
   const roundRef = useRef(0);
   const lockedRef = useRef(false);
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
+  const hitBlockRef = useRef<() => void>(() => {});
+  const finishTimerRef = useRef<number | null>(null);
 
   const hitEventsRef = useRef<{ roundIdx: number; success: boolean } | null>(null);
   const wobbleRef = useRef(0);
   const hammerSwingRef = useRef(0);
 
   const zoneHalfWidth = Math.max(8, 17 - round * 2);
-
-  useEffect(() => {
-    const start = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      const speed = 2.4 + roundRef.current * 0.55;
-      const t = ((now - start) / 1000) * speed;
-      const p = 50 + Math.sin(t) * 46;
-      posRef.current = p;
-      setPos(p);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
 
   const hitBlock = () => {
     if (lockedRef.current) return;
@@ -459,28 +638,81 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
     hammerSwingRef.current = 1.0;
     hitEventsRef.current = { roundIdx: roundRef.current, success };
 
+    if (isCpuControlled) {
+      setCpuFlash(true);
+      window.setTimeout(() => setCpuFlash(false), 120);
+    }
+
     scoreRef.current += gained;
     setScore(scoreRef.current);
 
     if (roundRef.current >= 4) {
       lockedRef.current = true;
-      setTimeout(() => onFinish(scoreRef.current), 750);
+      finishTimerRef.current = window.setTimeout(
+        () => finishRef.current(scoreRef.current),
+        Math.max(250, Math.round(750 / timeScaleRef.current)),
+      );
     } else {
       roundRef.current += 1;
       setRound(roundRef.current);
     }
   };
+  hitBlockRef.current = hitBlock;
 
   useEffect(() => {
+    let lastNow = performance.now();
+    let t = 0;
+    let roundCooldown = 0.7;
+    const aimTolForRound = () => {
+      const base =
+        cpuDifficulty === 'hard'
+          ? 2.8 + Math.random() * 5.2
+          : cpuDifficulty === 'easy'
+            ? 10 + Math.random() * 19
+            : 4.5 + Math.random() * 11;
+      return base;
+    };
+    let currentAimTol = aimTolForRound();
+    let raf = 0;
+    const tick = (now: number) => {
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      const dt = rawDt * timeScaleRef.current;
+      const speed = 2.4 + roundRef.current * 0.55;
+      t += dt * speed;
+      const p = 50 + Math.sin(t) * 46;
+      posRef.current = p;
+      setPos(p);
+
+      if (isCpuControlled && !lockedRef.current) {
+        roundCooldown -= dt;
+        if (roundCooldown <= 0 && Math.abs(p - 50) <= currentAimTol) {
+          hitBlockRef.current();
+          roundCooldown = 0.65 + Math.random() * 0.3;
+          currentAimTol = aimTolForRound();
+        }
+      }
+
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+    };
+  }, [cpuDifficulty, isCpuControlled]);
+
+  useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        if (!e.repeat) hitBlock();
+        if (!e.repeat) hitBlockRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isCpuControlled]);
 
   return (
     <div className="flex flex-col items-center gap-3 py-1 select-none">
@@ -493,7 +725,8 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <MiniGame3DStage
         ariaLabel="3Dだるま落としステージ"
         skyHex={0xfef3c7}
-        className="h-52 sm:h-56 w-full max-w-xl cursor-pointer"
+        timeScale={timeScale}
+        className={`h-52 sm:h-56 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-pointer'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
           camera.position.set(0, 2.8, 6.4);
           camera.lookAt(0, 1.4, 0);
@@ -562,9 +795,21 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           hammerGroup.position.set(2.3, 0.3, 0);
           scene.add(hammerGroup);
 
+          // Active Player 3D Character Pawn swinging the Daruma hammer
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const pawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          pawn.scale.setScalar(1.3);
+          pawn.position.set(2.55, 0, 0.55);
+          pawn.rotation.y = -Math.PI * 0.44;
+          scene.add(pawn);
+          const pawnBody = pawn.getObjectByName('bodyGroup') ?? pawn;
+
           let processedRound = -1;
           return {
-            onPointerDown: () => hitBlock(),
+            onPointerDown: () => {
+              if (!isCpuControlled) hitBlockRef.current();
+            },
             onFrame: (dt, elapsed) => {
               hammerSwingRef.current = Math.max(0, hammerSwingRef.current - dt * 7);
               wobbleRef.current = Math.max(0, wobbleRef.current - dt * 1.8);
@@ -581,6 +826,9 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
               const swing = Math.sin(hammerSwingRef.current * Math.PI);
               hammerGroup.position.x = 2.4 - swing * 1.7;
+              pawn.position.x = 2.55 - swing * 0.65;
+              pawn.position.y = swing * 0.25 + Math.abs(Math.sin(elapsed * 4.5)) * 0.05;
+              pawnBody.rotation.z = swing * 0.25 - wobbleRef.current * 0.24;
 
               // Update disc drops & lateral flying out
               let remainingBelow = 0;
@@ -622,10 +870,13 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
       <button
         type="button"
+        disabled={isCpuControlled}
         onClick={hitBlock}
-        className="w-60 rounded-xl bg-[#1F2421] py-3 font-display text-base font-black text-white hover:bg-[#343B37]"
+        className={`w-60 rounded-xl bg-[#1F2421] py-3 font-display text-base font-black text-white hover:bg-[#343B37] transition-transform ${
+          cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : ''
+        }`}
       >
-        叩き落とす！(Space)
+        {isCpuControlled ? `AIタイミング待ち (${player.name})` : '叩き落とす！(Space)'}
       </button>
     </div>
   );

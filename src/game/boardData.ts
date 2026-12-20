@@ -3,11 +3,68 @@ import {
   BoardCourseId,
   CharacterId,
   CharacterMeta,
+  CpuDifficulty,
   ItemId,
   ItemMeta,
   MiniGameMeta,
   TileType,
+  WinRuleMode,
 } from './types';
+
+export const WIN_RULE_ORDER: WinRuleMode[] = ['star_goal', 'goal_race', 'star_target'];
+
+export const WIN_RULE_META: Record<
+  WinRuleMode,
+  { id: WinRuleMode; label: string; shortLabel: string; summary: string; badgeClass: string }
+> = {
+  star_goal: {
+    id: 'star_goal',
+    label: 'バランス総合',
+    shortLabel: '総合戦',
+    summary: 'ゴール到達で決着！ゴール★1+30枚＆ボーナス★で総合1位を決定',
+    badgeClass: 'bg-amber-50 border-amber-300 text-amber-800',
+  },
+  goal_race: {
+    id: 'goal_race',
+    label: 'ゴール先着',
+    shortLabel: '先着戦',
+    summary: '一番にゴールへ着いた人が即優勝！ボーナス逆転なしの明快レース',
+    badgeClass: 'bg-rose-50 border-rose-300 text-rose-800',
+  },
+  star_target: {
+    id: 'star_target',
+    label: '★3コ先取',
+    shortLabel: '★3先取',
+    summary: '★を3コ集めたら即優勝！ゴールで★+1&周回、売店でも★交換OK',
+    badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
+  },
+};
+
+export const CPU_DIFFICULTY_ORDER: CpuDifficulty[] = ['easy', 'normal', 'hard'];
+
+export const CPU_DIFFICULTY_META: Record<
+  CpuDifficulty,
+  { id: CpuDifficulty; label: string; shortLabel: string; summary: string }
+> = {
+  easy: {
+    id: 'easy',
+    label: 'よわい',
+    shortLabel: '弱',
+    summary: 'のんびりプレイ。初めての方におすすめ',
+  },
+  normal: {
+    id: 'normal',
+    label: 'ふつう',
+    shortLabel: '普',
+    summary: 'バランスよく勝負する標準CPU',
+  },
+  hard: {
+    id: 'hard',
+    label: 'つよい',
+    shortLabel: '強',
+    summary: '近道・道具・ミニゲームも本気の手ごわさ！',
+  },
+};
 
 export const CHARACTERS: Record<CharacterId, CharacterMeta> = {
   kitsune: {
@@ -149,11 +206,32 @@ export const TILE_STYLE_META: Record<
     badgeText: '飛',
   },
   duel: {
-    name: '大勝負',
+    name: 'タイマン決闘',
     bg: '#FDF0E8',
     border: '#D9381E',
     text: '#A5230F',
     badgeText: '戦',
+  },
+  onsen: {
+    name: '温泉',
+    bg: '#ECFEFF',
+    border: '#0891B2',
+    text: '#155E75',
+    badgeText: '湯',
+  },
+  shrine: {
+    name: '神社',
+    bg: '#FEF2F2',
+    border: '#B91C1C',
+    text: '#7F1D1D',
+    badgeText: '社',
+  },
+  castle: {
+    name: 'お城',
+    bg: '#F5F3FF',
+    border: '#6D28D9',
+    text: '#4C1D95',
+    badgeText: '城',
   },
   goal: {
     name: 'ゴール',
@@ -208,10 +286,10 @@ export const MINIGAME_CATALOG: MiniGameMeta[] = [
   {
     id: 'sushi_memory',
     title: '記憶力！お寿司オーダー',
-    subtitle: '注文されたお寿司の順番を2.5秒で暗記して、同じ順に握り直そう！',
+    subtitle: '全8種のネタから5〜7貫の注文を瞬時に暗記！3問連続で腕試しだ！',
     controlsHint: 'お寿司ボタンをクリック',
     category: '記憶パズル',
-    durationLabel: '2問',
+    durationLabel: '3問(難)',
     scoreUnit: '点',
     higherIsBetter: true,
   },
@@ -248,10 +326,10 @@ export const MINIGAME_CATALOG: MiniGameMeta[] = [
   {
     id: 'taiko_rhythm',
     title: 'リズムで祭り太鼓！',
-    subtitle: '流れてくる音符に合わせて「ドン(赤)」と「カッ(青)」をリズムよく叩こう！',
+    subtitle: 'どんどん加速する音符に合わせて「ドン(赤)」と「カッ(青)」を叩き抜け！空振りは減点！',
     controlsHint: '赤: F / 左ボタン · 青: J / 右ボタン',
     category: 'リズム',
-    durationLabel: '12秒',
+    durationLabel: '14秒(難)',
     scoreUnit: '点',
     higherIsBetter: true,
   },
@@ -262,6 +340,66 @@ export const MINIGAME_CATALOG: MiniGameMeta[] = [
     controlsHint: '1〜3回入れる / 降りて確定 (全員参加)',
     category: 'チキンレース',
     durationLabel: '全員同時バトル',
+    scoreUnit: '点',
+    higherIsBetter: true,
+  },
+  {
+    id: 'torokko_luck',
+    title: '運試し！トロッコ分岐',
+    subtitle: '走り続けるトロッコで3分岐を選択！ハズレを引いた瞬間に即終了、連続突破でお宝ザクザク！',
+    controlsHint: '走行中に左・中央・右レールを選択',
+    category: '運ゲー',
+    durationLabel: '即終了サバイバル',
+    scoreUnit: '点',
+    higherIsBetter: true,
+  },
+  {
+    id: 'ball_dodge',
+    title: '弾幕ドッジ！ぐるぐる回避',
+    subtitle: '次々と増え続ける跳ね玉を避けて生き残れ！耐えた秒数×10が得点だ！',
+    controlsHint: 'WASD / ↑↓←→ / マウス移動',
+    category: '回避サバイバル',
+    durationLabel: '最大25秒',
+    scoreUnit: '点',
+    higherIsBetter: true,
+  },
+  {
+    id: 'festival_shoot',
+    title: '祭り射的！お宝シューティング',
+    subtitle: '動くお宝を照準で狙撃！通行モブ2体＋横やり射撃モブ2体で屋台は大騒ぎ！',
+    controlsHint: '照準移動＋クリック (または矢印+Space)',
+    category: 'シューティング',
+    durationLabel: '15秒',
+    scoreUnit: '点',
+    higherIsBetter: true,
+  },
+  {
+    id: 'rope_jump',
+    title: '大縄跳び！タイミングジャンプ',
+    subtitle: 'どんどん加速する光の大縄をタイミングよく跳び越えろ！引っかかったら即終了！',
+    controlsHint: 'クリック / Space でジャンプ',
+    category: 'リズムアクション',
+    durationLabel: '即終了サバイバル',
+    scoreUnit: '点',
+    higherIsBetter: true,
+  },
+  {
+    id: 'goldfish_scoop',
+    title: '金魚すくい！ポイ名人',
+    subtitle: '泳ぎ回る金魚をポイですくおう！希少な黄金金魚は高得点、ポイが破れる前に勝負！',
+    controlsHint: 'マウス移動 / WASD ＋ クリック / Space',
+    category: '縁日アクション',
+    durationLabel: '14秒',
+    scoreUnit: '点',
+    higherIsBetter: true,
+  },
+  {
+    id: 'whack_tanuki',
+    title: 'タヌキ叩き！お祭りモグラ',
+    subtitle: '3×3の木箱から顔を出すタヌキと金キツネを叩け！爆弾帽子のタヌキに注意！',
+    controlsHint: '木箱をクリック / 1〜9キー',
+    category: '瞬発アクション',
+    durationLabel: '14秒',
     scoreUnit: '点',
     higherIsBetter: true,
   },
@@ -288,7 +426,7 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 11, label: '勝負', type: 'minigame', x: 88, y: 76, nextIds: [12] },
       { id: 12, label: '-12', type: 'minus', value: 12, x: 92, y: 64, nextIds: [13] },
       { id: 13, label: '+20', type: 'plus', value: 20, x: 91, y: 51, nextIds: [14] },
-      { id: 14, label: '祭', type: 'event', x: 86, y: 40, nextIds: [15] },
+      { id: 14, label: '温泉', type: 'onsen', x: 86, y: 40, nextIds: [15] },
       { id: 15, label: '店', type: 'shop', x: 78, y: 36, nextIds: [16] },
       { id: 16, label: '勝負', type: 'minigame', x: 70, y: 41, nextIds: [17] },
       { id: 17, label: '+15', type: 'plus', value: 15, x: 62, y: 47, nextIds: [18] },
@@ -296,7 +434,7 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 19, label: '-15', type: 'minus', value: 15, x: 45, y: 52, nextIds: [20] },
       { id: 20, label: '勝負', type: 'minigame', x: 37, y: 46, nextIds: [21] },
       { id: 21, label: '+20', type: 'plus', value: 20, x: 29, y: 41, nextIds: [22] },
-      { id: 22, label: '祭', type: 'event', x: 20, y: 43, nextIds: [23] },
+      { id: 22, label: '神社', type: 'shrine', x: 20, y: 43, nextIds: [23] },
       { id: 23, label: '店', type: 'shop', x: 12, y: 48, nextIds: [24] },
       { id: 24, label: '勝負', type: 'minigame', x: 8, y: 36, nextIds: [25] },
       { id: 25, label: '飛', type: 'warp', warpToId: 29, x: 9, y: 23, nextIds: [26] },
@@ -305,7 +443,7 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 28, label: '決闘', type: 'duel', x: 31, y: 13, nextIds: [29] },
       { id: 29, label: '勝負', type: 'minigame', x: 40, y: 16, nextIds: [30] },
       { id: 30, label: '+25', type: 'plus', value: 25, x: 49, y: 13, nextIds: [31] },
-      { id: 31, label: '-15', type: 'minus', value: 15, x: 59, y: 11, nextIds: [32] },
+      { id: 31, label: 'お城', type: 'castle', x: 59, y: 11, nextIds: [32] },
       { id: 32, label: '勝負', type: 'minigame', x: 68, y: 12, nextIds: [33] },
       { id: 33, label: '+30', type: 'plus', value: 30, x: 78, y: 16, nextIds: [34] },
       { id: 34, label: '大願成就', type: 'goal', x: 85, y: 25, nextIds: [] },
@@ -350,7 +488,7 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 17, label: '飛', type: 'warp', warpToId: 21, x: 63, y: 48, nextIds: [18] },
       { id: 18, label: '+20', type: 'plus', value: 20, x: 55, y: 52, nextIds: [19] },
       { id: 19, label: '勝負', type: 'minigame', x: 47, y: 54, nextIds: [20] },
-      { id: 20, label: '祭', type: 'event', x: 39, y: 51, nextIds: [21] },
+      { id: 20, label: '温泉', type: 'onsen', x: 39, y: 51, nextIds: [21] },
       { id: 21, label: '+15', type: 'plus', value: 15, x: 31, y: 47, nextIds: [22] },
       { id: 22, label: '宝', type: 'item', x: 23, y: 51, nextIds: [23] },
       { id: 23, label: '-12', type: 'minus', value: 12, x: 16, y: 57, nextIds: [24] },
@@ -364,8 +502,8 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
         y: 27,
         nextIds: [27, 53],
         branchLabels: {
-          27: '桜の湯けむり村ルート (宝箱・ごほうび多め)',
-          53: '神社の断崖ショートカット (ワープ＆勝負！)',
+          27: '桜の湯けむり村ルート (温泉・ごほうび多め)',
+          53: '神社の断崖ショートカット (神社・決闘あり！)',
         },
       },
       // Branch 2A: Sakura Village Outer Loop (27 -> 34 -> 35)
@@ -374,7 +512,7 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 29, label: '店', type: 'shop', x: 22, y: 10, nextIds: [30] },
       { id: 30, label: '勝負', type: 'minigame', x: 30, y: 11, nextIds: [31] },
       { id: 31, label: '+25', type: 'plus', value: 25, x: 38, y: 11, nextIds: [32] },
-      { id: 32, label: '祭', type: 'event', x: 46, y: 11, nextIds: [33] },
+      { id: 32, label: '温泉', type: 'onsen', x: 46, y: 11, nextIds: [33] },
       { id: 33, label: '-20', type: 'minus', value: 20, x: 54, y: 12, nextIds: [34] },
       { id: 34, label: '勝負', type: 'minigame', x: 60, y: 11, nextIds: [35] },
       // Merge 2 at 35 -> Grand Northern Ridge & Goal Approach
@@ -383,12 +521,12 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 37, label: '店', type: 'shop', x: 82, y: 11, nextIds: [38] },
       { id: 38, label: '宝', type: 'item', x: 90, y: 15, nextIds: [39] },
       { id: 39, label: '-22', type: 'minus', value: 22, x: 93, y: 24, nextIds: [40] },
-      { id: 40, label: '祭', type: 'event', x: 91, y: 34, nextIds: [41] },
+      { id: 40, label: 'お城', type: 'castle', x: 91, y: 34, nextIds: [41] },
       { id: 41, label: '決闘', type: 'duel', x: 83, y: 32, nextIds: [42] },
       { id: 42, label: '勝負', type: 'minigame', x: 75, y: 31, nextIds: [43] },
       { id: 43, label: '+30', type: 'plus', value: 30, x: 67, y: 32, nextIds: [44] },
       { id: 44, label: '宝', type: 'item', x: 64, y: 23, nextIds: [45] },
-      { id: 45, label: '勝負', type: 'minigame', x: 71, y: 21, nextIds: [46] },
+      { id: 45, label: 'お城', type: 'castle', x: 71, y: 21, nextIds: [46] },
       { id: 46, label: '+35', type: 'plus', value: 35, x: 79, y: 21, nextIds: [59] },
       // Branch 1B: Elevated Skybridge Shortcut (47 -> 52 -> 14)
       { id: 47, label: '勝負', type: 'minigame', x: 47, y: 74, nextIds: [48] },
@@ -401,7 +539,7 @@ export const BOARD_COURSES: Record<BoardCourseId, BoardCourse> = {
       { id: 53, label: '勝負', type: 'minigame', x: 18, y: 25, nextIds: [54] },
       { id: 54, label: '+25', type: 'plus', value: 25, x: 26, y: 25, nextIds: [55] },
       { id: 55, label: '飛', type: 'warp', warpToId: 58, x: 34, y: 24, nextIds: [56] },
-      { id: 56, label: '-20', type: 'minus', value: 20, x: 42, y: 24, nextIds: [57] },
+      { id: 56, label: '神社', type: 'shrine', x: 42, y: 24, nextIds: [57] },
       { id: 57, label: '決闘', type: 'duel', x: 50, y: 24, nextIds: [58] },
       { id: 58, label: '宝', type: 'item', x: 57, y: 24, nextIds: [35] },
       // Grand Goal Castle

@@ -4,20 +4,29 @@ import { BOARD_COURSES, MINIGAME_CATALOG } from './boardData';
 import {
   applyBalloonPumpAction,
   calculateFinalRankings,
+  canBuyShopStar,
   chooseCpuBalloonAction,
+  chooseCpuBranchTarget,
+  chooseCpuDuelSetup,
+  chooseCpuPreRollItem,
+  chooseCpuShopAction,
   createBalloonPumpState,
   createInitialPlayers,
+  generateLandmarkEvent,
   getBalloonFinalScores,
+  getCpuMiniGameBand,
+  pickRandomDuelMiniGame,
   planBoardSteps,
+  resolveDuelOutcome,
   resolveMiniGameRewards,
   rollDiceForPlayer,
   simulateCpuMiniGameScore,
 } from './rules';
 
-test('catalog includes 10 distinct mini-games', () => {
-  assert.equal(MINIGAME_CATALOG.length, 10);
+test('catalog includes 16 distinct mini-games', () => {
+  assert.equal(MINIGAME_CATALOG.length, 16);
   const ids = new Set(MINIGAME_CATALOG.map((m) => m.id));
-  assert.equal(ids.size, 10);
+  assert.equal(ids.size, 16);
 });
 
 test('createInitialPlayers initializes names, coins, and items properly', () => {
@@ -95,11 +104,80 @@ test('calculateFinalRankings awards goal bonus, minigame king, and coin king', (
   players[1].coins = 80;
   players[1].minigameWins = 1;
 
-  const rankings = calculateFinalRankings(players);
+  const rankings = calculateFinalRankings(players, 'star_goal');
   assert.equal(rankings[0].player.id, 0);
-  assert.equal(rankings[0].goalBonusCoins, 50);
+  assert.equal(rankings[0].goalBonusCoins, 30);
+  assert.equal(rankings[0].goalBonusStars, 1);
   assert.equal(rankings[0].isMinigameKing, true);
   assert.equal(rankings[1].isCoinKing, true);
+});
+
+test('calculateFinalRankings supports goal_race and star_target modes cleanly', () => {
+  const players = createInitialPlayers([
+    { name: 'GoalFirst', characterId: 'kitsune', isCpu: false },
+    { name: 'RichSecond', characterId: 'tanuki', isCpu: true },
+  ]);
+  players[0].finishedOrder = 1;
+  players[0].tileId = 34;
+  players[0].stars = 0;
+  players[0].coins = 10;
+  players[1].tileId = 20;
+  players[1].stars = 3;
+  players[1].coins = 120;
+  players[1].minigameWins = 5;
+
+  const raceRank = calculateFinalRankings(players, 'goal_race');
+  assert.equal(raceRank[0].player.id, 0);
+  assert.equal(raceRank[0].bonusStars, 0);
+  assert.equal(raceRank[0].goalBonusCoins, 0);
+
+  const starRank = calculateFinalRankings(players, 'star_target');
+  assert.equal(starRank[0].player.id, 1);
+  assert.equal(starRank[0].totalStars, 3);
+  assert.equal(starRank[0].isMinigameKing, false);
+});
+
+test('simulateCpuMiniGameScore scales easy < normal < hard', () => {
+  for (const mg of MINIGAME_CATALOG) {
+    const easy = simulateCpuMiniGameScore(mg.id, 'easy', () => 0.5);
+    const normal = simulateCpuMiniGameScore(mg.id, 'normal', () => 0.5);
+    const hard = simulateCpuMiniGameScore(mg.id, 'hard', () => 0.5);
+    assert.ok(easy < normal, `Expected easy (${easy}) < normal (${normal}) for ${mg.id}`);
+    assert.ok(normal < hard, `Expected normal (${normal}) < hard (${hard}) for ${mg.id}`);
+  }
+});
+
+test('hard CPU plays smarter on balloon danger, branch shortcuts, pre-roll items, and star shop', () => {
+  const players = createInitialPlayers([
+    { name: 'あなた', characterId: 'kitsune', isCpu: false },
+    { name: 'ポン吉', characterId: 'tanuki', isCpu: true },
+  ]);
+  players[0].tileId = 20;
+  players[1].tileId = 5;
+  players[1].coins = 45;
+  players[1].items = ['warp_swap'];
+
+  // Branch 5 on standard course: [6, 47] where 47 is the elevated shortcut
+  const chosenBranch = chooseCpuBranchTarget(BOARD_COURSES.standard, [6, 47], 'hard', () => 0.9);
+  assert.equal(chosenBranch, 47);
+
+  // Hard CPU uses warp swap when trailing far behind
+  const preItem = chooseCpuPreRollItem(players[1], players, 'hard', () => 0.9);
+  assert.equal(preItem, 'warp_swap');
+
+  // Hard CPU prioritizes buying a star when affordable
+  const shopAct = chooseCpuShopAction(players[1], 'hard', 'star_goal', () => 0.9);
+  assert.equal(shopAct.type, 'buy_star');
+
+  // Balloon near danger: hard CPU cashes out more conservatively than easy
+  let st = createBalloonPumpState(players, 20);
+  st = applyBalloonPumpAction(st, 0, { type: 'pump', amount: 3 });
+  st = applyBalloonPumpAction(st, 1, { type: 'pump', amount: 3 });
+  st.air = 19; // danger = 19 / 24 ~= 0.79
+  const hardAct = chooseCpuBalloonAction(st, 1, 'hard', () => 0.55);
+  const easyAct = chooseCpuBalloonAction(st, 1, 'easy', () => 0.55);
+  assert.equal(hardAct.type, 'cash_out');
+  assert.equal(easyAct.type, 'pump');
 });
 
 test('multiplayer BalloonPump lets all players participate, skips cashed-out turns, and awards survival bonus on pop', () => {
@@ -150,3 +228,100 @@ test('multiplayer BalloonPump ends cleanly when all players cash out and CPU cho
   assert.equal(st.ended, true);
   assert.equal(st.poppedByPlayerId, null);
 });
+
+test('shop allows at most 1 star exchange per visit for players and CPU', () => {
+  const [player] = createInitialPlayers([{ name: 'リッチ', characterId: 'kitsune', isCpu: true }]);
+  player.coins = 120;
+
+  assert.equal(canBuyShopStar(player.coins, false), true);
+  assert.equal(canBuyShopStar(player.coins, true), false);
+  assert.equal(canBuyShopStar(39, false), false);
+
+  const first = chooseCpuShopAction(player, 'hard', 'star_target', () => 0.9, true);
+  assert.equal(first.type, 'buy_star');
+
+  const second = chooseCpuShopAction(player, 'hard', 'star_target', () => 0.9, false);
+  assert.notEqual(second.type, 'buy_star');
+});
+
+test('getCpuMiniGameBand stays calibrated and chohan_dice / torokko_luck only output valid totals', () => {
+  const validChohan = new Set([0, 25, 50, 55, 75, 80, 105]);
+  const validTorokko = new Set([0, 20, 40, 60, 80, 100, 120, 140]);
+  for (const mg of MINIGAME_CATALOG) {
+    const easyBand = getCpuMiniGameBand(mg.id, 'easy');
+    const normalBand = getCpuMiniGameBand(mg.id, 'normal');
+    const hardBand = getCpuMiniGameBand(mg.id, 'hard');
+    assert.ok(easyBand.max <= normalBand.max, `${mg.id}: easy max <= normal max`);
+    assert.ok(normalBand.max <= hardBand.max, `${mg.id}: normal max <= hard max`);
+
+    for (const r of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+      for (const diff of ['easy', 'normal', 'hard'] as const) {
+        const band = getCpuMiniGameBand(mg.id, diff);
+        const score = simulateCpuMiniGameScore(mg.id, diff, () => r);
+        assert.ok(
+          score >= band.min && score <= band.max,
+          `${mg.id}/${diff} score ${score} out of [${band.min}, ${band.max}]`,
+        );
+        if (mg.id === 'chohan_dice') {
+          assert.ok(validChohan.has(score), `Invalid chohan_dice score ${score}`);
+        }
+        if (mg.id === 'torokko_luck') {
+          assert.ok(validTorokko.has(score), `Invalid torokko_luck score ${score}`);
+        }
+      }
+    }
+  }
+});
+
+test('landmark tiles exist on both courses and generate themed events', () => {
+  for (const course of Object.values(BOARD_COURSES)) {
+    const types = new Set(course.tiles.map((t) => t.type));
+    assert.ok(types.has('onsen'), `${course.id} missing onsen tile`);
+    assert.ok(types.has('shrine'), `${course.id} missing shrine tile`);
+    assert.ok(types.has('castle'), `${course.id} missing castle tile`);
+    assert.ok(types.has('duel'), `${course.id} missing duel tile`);
+  }
+
+  for (const kind of ['onsen', 'shrine', 'castle'] as const) {
+    const ev = generateLandmarkEvent(kind, () => 0.1);
+    assert.ok(ev.title.length > 0);
+    assert.ok(ev.description.length > 0);
+  }
+  assert.ok(generateLandmarkEvent('onsen', () => 0.05).title.includes('温泉'));
+  assert.ok(generateLandmarkEvent('shrine', () => 0.05).title.includes('神社'));
+  assert.ok(generateLandmarkEvent('castle', () => 0.05).title.includes('お城'));
+});
+
+test('duel helpers exclude balloon_pump, pick valid rivals, and transfer exact stakes', () => {
+  for (let i = 0; i < 20; i++) {
+    assert.notEqual(pickRandomDuelMiniGame(null, () => i / 20), 'balloon_pump');
+  }
+
+  const players = createInitialPlayers([
+    { name: 'あなた', characterId: 'kitsune', isCpu: false },
+    { name: 'ポン吉', characterId: 'tanuki', isCpu: true },
+    { name: 'カッパ丸', characterId: 'kappa', isCpu: true },
+  ]);
+  players[0].stars = 2;
+  players[0].coins = 35;
+  players[1].stars = 1;
+  players[1].coins = 25;
+
+  const cpuPick = chooseCpuDuelSetup(players[1], players, 'hard', () => 0.5);
+  assert.equal(cpuPick.opponentId, 0);
+  assert.equal(cpuPick.stake, 'star_1');
+
+  const coinRes = resolveDuelOutcome(players, 0, 1, 'coins_30', 0);
+  assert.equal(coinRes.players[0].coins, 60); // loser only had 25
+  assert.equal(coinRes.players[1].coins, 0);
+
+  const starRes = resolveDuelOutcome(players, 0, 1, 'star_1', 1);
+  assert.equal(starRes.players[1].stars, 2);
+  assert.equal(starRes.players[0].stars, 1);
+
+  const tieRes = resolveDuelOutcome(players, 0, 1, 'star_1', null);
+  assert.equal(tieRes.players[0].stars, 2);
+  assert.equal(tieRes.players[1].stars, 1);
+});
+
+

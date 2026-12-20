@@ -2,6 +2,8 @@ import { ITEMS, MINIGAME_CATALOG } from './boardData';
 import {
   BoardCourse,
   BoardTile,
+  CpuDifficulty,
+  DuelStake,
   EventOutcome,
   FinalRankingEntry,
   ItemId,
@@ -9,7 +11,11 @@ import {
   MiniGameParticipantResult,
   PlayerConfig,
   PlayerState,
+  WinRuleMode,
 } from './types';
+
+export const STAR_SHOP_PRICE = 40;
+export const STAR_TARGET_COUNT = 3;
 
 export function createInitialPlayers(configs: PlayerConfig[]): PlayerState[] {
   return configs.map((cfg, idx) => ({
@@ -187,6 +193,199 @@ export function generateFestivalEvent(rng: () => number = Math.random): EventOut
   return pool[Math.floor(rng() * pool.length)];
 }
 
+export function generateLandmarkEvent(
+  kind: 'onsen' | 'shrine' | 'castle',
+  rng: () => number = Math.random,
+): EventOutcome {
+  if (kind === 'onsen') {
+    const pool: EventOutcome[] = [
+      {
+        title: '温泉・極上の露天風呂！',
+        description: '湯けむりで全回復！お土産コインと厄除けパワーを授かった！',
+        coinDelta: 20,
+        starDelta: 0,
+        moveDelta: 0,
+        grantItem: 'omamori',
+      },
+      {
+        title: '温泉・たまご大当たり！',
+        description: '黄金の温泉たまごを引き当てた！大量コイン獲得！',
+        coinDelta: 30,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '温泉・湯あたりでボーッと…',
+        description: '少し長く浸かりすぎて湯あたり！治療代で少しコイン減。',
+        coinDelta: -10,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '温泉・足湯ダッシュ！',
+        description: '足がポカポカ軽くなって勢いよく2マス前進！',
+        coinDelta: 5,
+        starDelta: 0,
+        moveDelta: 2,
+      },
+    ];
+    return pool[Math.floor(rng() * pool.length)];
+  }
+
+  if (kind === 'shrine') {
+    const pool: EventOutcome[] = [
+      {
+        title: '神社・おみくじ大吉！',
+        description: '輝く御朱印とともに幸運のスター(★)を1つ授かった！',
+        coinDelta: 0,
+        starDelta: 1,
+        moveDelta: 0,
+      },
+      {
+        title: '神社・ご神風の加護！',
+        description: '爽やかな風が背中を押して一気に2マス前進＆お供えコイン！',
+        coinDelta: 15,
+        starDelta: 0,
+        moveDelta: 2,
+      },
+      {
+        title: '神社・縁結びのお守り！',
+        description: '参拝のお礼に便利なアイテムを授かった！',
+        coinDelta: 5,
+        starDelta: 0,
+        moveDelta: 0,
+        grantItem: pickRandomItem(rng),
+      },
+      {
+        title: '神社・お賽銭の大盤振る舞い',
+        description: 'お願いしすぎてお賽銭を弾みすぎてしまった…',
+        coinDelta: -12,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+    ];
+    return pool[Math.floor(rng() * pool.length)];
+  }
+
+  // kind === 'castle'
+  const pool: EventOutcome[] = [
+    {
+      title: 'お城・お殿様のご褒美！',
+      description: '大宴会の主賓に選ばれ、黄金のスター(★)を賜った！',
+      coinDelta: 10,
+      starDelta: 1,
+      moveDelta: 0,
+    },
+    {
+      title: 'お城・天守閣の隠し財宝！',
+      description: '城の蔵からピカピカの小判を発見！一気に+35コイン！',
+      coinDelta: 35,
+      starDelta: 0,
+      moveDelta: 0,
+    },
+    {
+      title: 'お城・年貢のお納め！',
+      description: '門番に城下町税を徴収されてしまった…(-15コイン)',
+      coinDelta: -15,
+      starDelta: 0,
+      moveDelta: 0,
+    },
+    {
+      title: 'お城・忍者の抜け道！',
+      description: '秘密の抜け道から城下を飛び越えて+2マス前進＆道具発見！',
+      coinDelta: 0,
+      starDelta: 0,
+      moveDelta: 2,
+      grantItem: pickRandomItem(rng),
+    },
+  ];
+  return pool[Math.floor(rng() * pool.length)];
+}
+
+export function pickRandomDuelMiniGame(
+  excludeId?: MiniGameId | null,
+  rng: () => number = Math.random,
+): MiniGameId {
+  const candidates = MINIGAME_CATALOG.filter(
+    (m) => m.id !== 'balloon_pump' && m.id !== excludeId,
+  );
+  const chosen = candidates[Math.floor(rng() * candidates.length)];
+  return chosen ? chosen.id : 'quick_draw';
+}
+
+export function chooseCpuDuelSetup(
+  challenger: PlayerState,
+  players: PlayerState[],
+  difficulty: CpuDifficulty,
+  rng: () => number = Math.random,
+): { opponentId: number; stake: DuelStake } {
+  const rivals = players.filter((p) => p.id !== challenger.id);
+  const ranked = [...rivals].sort(
+    (a, b) => b.stars - a.stars || b.coins - a.coins || b.tileId - a.tileId,
+  );
+  const opponent =
+    difficulty === 'hard'
+      ? ranked[0]
+      : difficulty === 'easy'
+        ? rivals[Math.floor(rng() * rivals.length)]
+        : rng() < 0.65
+          ? ranked[0]
+          : rivals[Math.floor(rng() * rivals.length)];
+
+  const canStarDuel = challenger.stars >= 1 && opponent.stars >= 1;
+  let stake: DuelStake = 'coins_20';
+  if (canStarDuel && (difficulty === 'hard' || rng() < 0.35)) {
+    stake = 'star_1';
+  } else if (challenger.coins >= 30 && opponent.coins >= 30 && rng() < 0.6) {
+    stake = 'coins_30';
+  }
+
+  return { opponentId: opponent.id, stake };
+}
+
+export function resolveDuelOutcome(
+  players: PlayerState[],
+  challengerId: number,
+  opponentId: number,
+  stake: DuelStake,
+  winnerId: number | null,
+): { players: PlayerState[]; summaryText: string } {
+  if (winnerId === null) {
+    return {
+      players,
+      summaryText: '引き分け！お互い賭け物はそのまま返還！',
+    };
+  }
+  const loserId = winnerId === challengerId ? opponentId : challengerId;
+  const winner = players.find((p) => p.id === winnerId);
+  const loser = players.find((p) => p.id === loserId);
+  if (!winner || !loser) {
+    return { players, summaryText: '決闘終了！' };
+  }
+
+  if (stake === 'star_1' && loser.stars >= 1) {
+    return {
+      players: players.map((p) => {
+        if (p.id === winnerId) return { ...p, stars: p.stars + 1, minigameWins: p.minigameWins + 1 };
+        if (p.id === loserId) return { ...p, stars: Math.max(0, p.stars - 1) };
+        return p;
+      }),
+      summaryText: `${winner.name} が ${loser.name} から ★1 を奪取した！`,
+    };
+  }
+
+  const amount = stake === 'coins_30' ? 30 : 20;
+  const stolen = Math.min(amount, loser.coins);
+  return {
+    players: players.map((p) => {
+      if (p.id === winnerId) return { ...p, coins: p.coins + stolen, minigameWins: p.minigameWins + 1 };
+      if (p.id === loserId) return { ...p, coins: Math.max(0, p.coins - stolen) };
+      return p;
+    }),
+    summaryText: `${winner.name} が ${loser.name} から ${stolen}コイン を奪取した！`,
+  };
+}
+
 export function resolveMiniGameRewards(
   players: PlayerState[],
   scoresByPlayerId: Record<number, number>,
@@ -221,56 +420,202 @@ export function resolveMiniGameRewards(
   return results;
 }
 
-export function simulateCpuMiniGameScore(
+export function getCpuMiniGameBand(
   miniGameId: MiniGameId,
-  rng: () => number = Math.random,
-): number {
-  switch (miniGameId) {
-    case 'mochi_mash':
-      return Math.round(18 + rng() * 18); // 18-36 mochi
-    case 'time_stop':
-      return Math.round(62 + rng() * 34); // 62-96 accuracy points
-    case 'koban_catch':
-      return Math.round(60 + rng() * 80); // 60-140 pts
-    case 'quick_draw':
-      return Math.round(140 + rng() * 130); // 140-270 pts
-    case 'sushi_memory':
-      return Math.round(50 + rng() * 50); // 50-100 pts
-    case 'daruma_drop':
-      return Math.round(40 + rng() * 60); // 40-100 pts
-    case 'chohan_dice':
-      return Math.round(20 + rng() * 70); // 20-90 pts
-    case 'kanji_hunt':
-      return Math.round(60 + rng() * 60); // 60-120 pts
-    case 'taiko_rhythm':
-      return Math.round(70 + rng() * 90); // 70-160 pts
-    case 'balloon_pump':
-      return Math.round(20 + rng() * 60); // 20-80 pts
-  }
+  difficulty: CpuDifficulty,
+): { min: number; max: number } {
+  const bands: Record<MiniGameId, Record<CpuDifficulty, { min: number; max: number }>> = {
+    mochi_mash: {
+      easy: { min: 11, max: 18 },
+      normal: { min: 19, max: 27 },
+      hard: { min: 28, max: 36 },
+    },
+    time_stop: {
+      easy: { min: 42, max: 62 },
+      normal: { min: 63, max: 78 },
+      hard: { min: 79, max: 91 },
+    },
+    koban_catch: {
+      easy: { min: 30, max: 55 },
+      normal: { min: 60, max: 90 },
+      hard: { min: 95, max: 125 },
+    },
+    quick_draw: {
+      easy: { min: 85, max: 130 },
+      normal: { min: 135, max: 185 },
+      hard: { min: 186, max: 230 },
+    },
+    sushi_memory: {
+      easy: { min: 32, max: 52 },
+      normal: { min: 53, max: 75 },
+      hard: { min: 76, max: 98 },
+    },
+    daruma_drop: {
+      easy: { min: 25, max: 50 },
+      normal: { min: 52, max: 78 },
+      hard: { min: 80, max: 105 },
+    },
+    chohan_dice: {
+      easy: { min: 0, max: 50 },
+      normal: { min: 25, max: 75 },
+      hard: { min: 50, max: 105 },
+    },
+    kanji_hunt: {
+      easy: { min: 30, max: 52 },
+      normal: { min: 55, max: 78 },
+      hard: { min: 80, max: 105 },
+    },
+    taiko_rhythm: {
+      easy: { min: 40, max: 68 },
+      normal: { min: 70, max: 102 },
+      hard: { min: 105, max: 138 },
+    },
+    balloon_pump: {
+      easy: { min: 18, max: 36 },
+      normal: { min: 28, max: 50 },
+      hard: { min: 42, max: 62 },
+    },
+    torokko_luck: {
+      easy: { min: 0, max: 60 },
+      normal: { min: 20, max: 100 },
+      hard: { min: 40, max: 140 },
+    },
+    ball_dodge: {
+      easy: { min: 35, max: 78 },
+      normal: { min: 80, max: 135 },
+      hard: { min: 140, max: 210 },
+    },
+    festival_shoot: {
+      easy: { min: 30, max: 75 },
+      normal: { min: 80, max: 135 },
+      hard: { min: 140, max: 205 },
+    },
+    rope_jump: {
+      easy: { min: 24, max: 60 },
+      normal: { min: 64, max: 120 },
+      hard: { min: 128, max: 200 },
+    },
+    goldfish_scoop: {
+      easy: { min: 30, max: 75 },
+      normal: { min: 80, max: 135 },
+      hard: { min: 140, max: 210 },
+    },
+    whack_tanuki: {
+      easy: { min: 35, max: 80 },
+      normal: { min: 85, max: 145 },
+      hard: { min: 150, max: 225 },
+    },
+  };
+  return bands[miniGameId][difficulty];
 }
 
-export function calculateFinalRankings(players: PlayerState[]): FinalRankingEntry[] {
+export function simulateCpuMiniGameScore(
+  miniGameId: MiniGameId,
+  difficultyOrRng: CpuDifficulty | (() => number) = 'normal',
+  maybeRng: () => number = Math.random,
+): number {
+  const difficulty: CpuDifficulty =
+    typeof difficultyOrRng === 'function' ? 'normal' : difficultyOrRng;
+  const rng: () => number =
+    typeof difficultyOrRng === 'function' ? difficultyOrRng : maybeRng;
+
+  if (miniGameId === 'chohan_dice') {
+    // Only valid 3-round dice totals (+25 low/high, +55 exact 7)
+    const pools: Record<CpuDifficulty, number[]> = {
+      easy: [0, 0, 25, 25, 50],
+      normal: [25, 25, 50, 55, 75],
+      hard: [50, 55, 75, 80, 105],
+    };
+    const pool = pools[difficulty];
+    const idx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+    return pool[idx];
+  }
+
+  if (miniGameId === 'torokko_luck') {
+    const pools: Record<CpuDifficulty, number[]> = {
+      easy: [0, 20, 40, 40, 60],
+      normal: [20, 40, 60, 80, 100],
+      hard: [40, 60, 100, 120, 140],
+    };
+    const pool = pools[difficulty];
+    const idx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+    return pool[idx];
+  }
+
+  const band = getCpuMiniGameBand(miniGameId, difficulty);
+  return Math.round(band.min + rng() * (band.max - band.min));
+}
+
+export function calculateFinalRankings(
+  players: PlayerState[],
+  winRule: WinRuleMode = 'star_goal',
+): FinalRankingEntry[] {
   const maxWins = Math.max(0, ...players.map((p) => p.minigameWins));
   const maxCoins = Math.max(0, ...players.map((p) => p.coins));
 
   const entries: FinalRankingEntry[] = players.map((player) => {
-    const goalBonusCoins = player.finishedOrder === 1 ? 50 : 0;
+    const baseStars = player.stars;
+
+    if (winRule === 'goal_race') {
+      const totalScore =
+        (player.finishedOrder === 1 ? 100000 : 0) + player.tileId * 1000 + player.coins;
+      return {
+        player: { ...player },
+        rank: 1,
+        baseStars,
+        goalBonusStars: 0,
+        bonusStars: 0,
+        goalBonusCoins: 0,
+        isMinigameKing: false,
+        isCoinKing: false,
+        totalStars: baseStars,
+        totalScore,
+        winRule,
+      };
+    }
+
+    if (winRule === 'star_target') {
+      const totalScore =
+        baseStars * 10000 + player.coins * 10 + player.minigameWins * 5 + player.tileId;
+      return {
+        player: { ...player },
+        rank: 1,
+        baseStars,
+        goalBonusStars: 0,
+        bonusStars: 0,
+        goalBonusCoins: 0,
+        isMinigameKing: false,
+        isCoinKing: false,
+        totalStars: baseStars,
+        totalScore,
+        winRule,
+      };
+    }
+
+    // Default: 'star_goal' (バランス総合戦)
+    const goalBonusCoins = player.finishedOrder === 1 ? 30 : 0;
     const goalBonusStars = player.finishedOrder === 1 ? 1 : 0;
     const isMinigameKing = maxWins > 0 && player.minigameWins === maxWins;
     const isCoinKing = maxCoins > 0 && player.coins === maxCoins;
-    const bonusStars = goalBonusStars + (isMinigameKing ? 1 : 0) + (isCoinKing ? 1 : 0);
-    const totalStars = player.stars + bonusStars;
+    const awardStars = (isMinigameKing ? 1 : 0) + (isCoinKing ? 1 : 0);
+    const bonusStars = goalBonusStars + awardStars;
+    const totalStars = baseStars + bonusStars;
     const finalCoins = Math.max(0, player.coins + goalBonusCoins);
-    const totalScore = totalStars * 100 + finalCoins;
+    const totalScore =
+      totalStars * 10000 + finalCoins * 10 + player.minigameWins * 5 + player.tileId;
 
     return {
       player: { ...player, coins: finalCoins, stars: totalStars },
       rank: 1,
+      baseStars,
+      goalBonusStars,
+      bonusStars: awardStars,
       goalBonusCoins,
       isMinigameKing,
       isCoinKing,
       totalStars,
       totalScore,
+      winRule,
     };
   });
 
@@ -453,25 +798,70 @@ export function applyBalloonPumpAction(
 export function chooseCpuBalloonAction(
   state: BalloonPumpGameState,
   playerId: number,
-  rng: () => number = Math.random,
+  difficultyOrRng: CpuDifficulty | (() => number) = 'normal',
+  maybeRng: () => number = Math.random,
 ): { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' } {
+  const difficulty: CpuDifficulty =
+    typeof difficultyOrRng === 'function' ? 'normal' : difficultyOrRng;
+  const rng: () => number =
+    typeof difficultyOrRng === 'function' ? difficultyOrRng : maybeRng;
+
   const actor = state.participants.find((p) => p.playerId === playerId);
   if (!actor || actor.score === 0) {
     const roll = rng();
+    if (difficulty === 'hard') {
+      return { type: 'pump', amount: roll < 0.5 ? 2 : roll < 0.85 ? 1 : 3 };
+    }
+    if (difficulty === 'easy') {
+      return { type: 'pump', amount: roll < 0.5 ? 3 : 2 };
+    }
     return { type: 'pump', amount: roll < 0.35 ? 1 : roll < 0.8 ? 2 : 3 };
   }
 
-  // CPU estimates danger from current air relative to typical balloon capacity (~24-30)
   const expectedCap = 14 + state.participants.length * 3 + 4;
   const danger = state.air / expectedCap;
-  const cashOutChance =
+  const maxOtherScore = Math.max(
+    0,
+    ...state.participants.filter((p) => p.playerId !== playerId).map((p) => p.score),
+  );
+  const leading = actor.score >= maxOtherScore + 12;
+
+  let cashOutChance =
     danger >= 0.92 ? 0.85 : danger >= 0.78 ? 0.6 : danger >= 0.62 ? 0.32 : 0.08;
+
+  if (difficulty === 'easy') {
+    cashOutChance =
+      danger >= 0.95 ? 0.42 : danger >= 0.8 ? 0.22 : danger >= 0.62 ? 0.08 : 0.02;
+  } else if (difficulty === 'hard') {
+    cashOutChance =
+      danger >= 0.86 ? 0.92 : danger >= 0.74 ? 0.72 : danger >= 0.6 ? 0.42 : 0.1;
+    if (leading && danger >= 0.62) {
+      cashOutChance = Math.min(0.95, cashOutChance + 0.18);
+    }
+  }
 
   if (rng() < cashOutChance) {
     return { type: 'cash_out' };
   }
 
-  const maxSafe = danger >= 0.7 ? 1 : danger >= 0.5 ? 2 : 3;
+  if (difficulty === 'easy') {
+    const roll = rng();
+    return { type: 'pump', amount: roll < 0.2 ? 1 : roll < 0.5 ? 2 : 3 };
+  }
+
+  const maxSafe =
+    difficulty === 'hard'
+      ? danger >= 0.62
+        ? 1
+        : danger >= 0.44
+          ? 2
+          : 3
+      : danger >= 0.7
+        ? 1
+        : danger >= 0.5
+          ? 2
+          : 3;
+
   const roll = rng();
   const amount =
     maxSafe === 1 ? 1 : maxSafe === 2 ? (roll < 0.65 ? 1 : 2) : roll < 0.35 ? 1 : roll < 0.75 ? 2 : 3;
@@ -486,5 +876,123 @@ export function getBalloonFinalScores(
     scores[p.playerId] = p.score;
   }
   return scores;
+}
+
+export function getShortestDistanceToGoal(course: BoardCourse, startTileId: number): number {
+  if (startTileId === course.goalTileId) return 0;
+  const visited = new Set<number>([startTileId]);
+  const queue: Array<{ id: number; dist: number }> = [{ id: startTileId, dist: 0 }];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const tile = getTileById(course, cur.id);
+    for (const nextId of tile.nextIds) {
+      if (nextId === course.goalTileId) return cur.dist + 1;
+      if (!visited.has(nextId)) {
+        visited.add(nextId);
+        queue.push({ id: nextId, dist: cur.dist + 1 });
+      }
+    }
+  }
+  return 999;
+}
+
+export function chooseCpuBranchTarget(
+  course: BoardCourse,
+  options: number[],
+  difficulty: CpuDifficulty = 'normal',
+  rng: () => number = Math.random,
+): number {
+  if (options.length <= 1) return options[0] ?? 0;
+
+  const ranked = options
+    .map((id) => ({ id, dist: getShortestDistanceToGoal(course, id) }))
+    .sort((a, b) => a.dist - b.dist);
+
+  if (difficulty === 'hard') {
+    return ranked[0].id;
+  }
+  if (difficulty === 'normal') {
+    return rng() < 0.72 ? ranked[0].id : options[Math.floor(rng() * options.length)];
+  }
+  return options[Math.floor(rng() * options.length)];
+}
+
+export function chooseCpuPreRollItem(
+  player: PlayerState,
+  players: PlayerState[],
+  difficulty: CpuDifficulty = 'normal',
+  rng: () => number = Math.random,
+): ItemId | null {
+  if (player.items.length === 0) return null;
+
+  if (difficulty === 'easy') {
+    if (rng() < 0.14 && player.items.includes('golden_coin')) return 'golden_coin';
+    return null;
+  }
+
+  const maxOtherTile = Math.max(
+    0,
+    ...players.filter((p) => p.id !== player.id).map((p) => p.tileId),
+  );
+  const behindBy = maxOtherTile - player.tileId;
+
+  if (difficulty === 'hard') {
+    if (player.items.includes('golden_coin')) return 'golden_coin';
+    if (player.items.includes('warp_swap') && behindBy >= 8) return 'warp_swap';
+    if (player.items.includes('double_dice') && !player.activeDoubleDice) return 'double_dice';
+    if (player.items.includes('power_plus3') && player.activePowerBonus === 0) return 'power_plus3';
+    if (player.items.includes('omamori') && !player.shielded) return 'omamori';
+    return null;
+  }
+
+  // Normal difficulty: uses items occasionally
+  if (rng() < 0.45) {
+    if (player.items.includes('golden_coin')) return 'golden_coin';
+    if (player.items.includes('double_dice') && !player.activeDoubleDice) return 'double_dice';
+    if (player.items.includes('power_plus3') && player.activePowerBonus === 0) return 'power_plus3';
+    if (player.items.includes('warp_swap') && behindBy >= 12) return 'warp_swap';
+    if (player.items.includes('omamori') && !player.shielded) return 'omamori';
+  }
+  return null;
+}
+
+export function canBuyShopStar(coins: number, starBoughtThisVisit: boolean): boolean {
+  return !starBoughtThisVisit && coins >= STAR_SHOP_PRICE;
+}
+
+export function chooseCpuShopAction(
+  player: PlayerState,
+  difficulty: CpuDifficulty = 'normal',
+  winRule: WinRuleMode = 'star_goal',
+  rng: () => number = Math.random,
+  starAvailable = true,
+): { type: 'buy_star' } | { type: 'buy_item'; itemId: ItemId } | { type: 'skip' } {
+  if (canBuyShopStar(player.coins, !starAvailable)) {
+    if (difficulty === 'hard' || winRule === 'star_target') {
+      return { type: 'buy_star' };
+    }
+    if (difficulty === 'normal' && rng() < 0.65) {
+      return { type: 'buy_star' };
+    }
+  }
+
+  if (difficulty === 'easy' && rng() < 0.55) {
+    return { type: 'skip' };
+  }
+
+  const order: ItemId[] =
+    difficulty === 'hard'
+      ? ['double_dice', 'power_plus3', 'golden_coin', 'omamori']
+      : ['golden_coin', 'power_plus3', 'double_dice', 'omamori'];
+
+  for (const id of order) {
+    if (player.coins >= ITEMS[id].price) {
+      if (difficulty === 'hard' || rng() < 0.6) {
+        return { type: 'buy_item', itemId: id };
+      }
+    }
+  }
+
+  return { type: 'skip' };
 }
 

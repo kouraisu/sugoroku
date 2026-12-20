@@ -740,3 +740,299 @@ export function createHarborPierGroup(woodTex: THREE.CanvasTexture): THREE.Group
 
   return group;
 }
+
+/**
+ * Giant sweeping sunlit rainbow arching high behind the resort island (zero tile occlusion).
+ */
+export function createRainbowArchGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const colors = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0x0ea5e9, 0x6366f1, 0xa855f7];
+  colors.forEach((hex, idx) => {
+    const r = 64 - idx * 1.45;
+    const mat = new THREE.MeshBasicMaterial({
+      color: hex,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(r, 0.72, 8, 56, Math.PI), mat);
+    group.add(band);
+  });
+  return group;
+}
+
+/**
+ * Towering snow-capped Mt. Fuji silhouette for 大江戸リゾート島 rising over the northern sea horizon.
+ */
+export function createMtFujiGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x3b82f6,
+    roughness: 0.9,
+    metalness: 0.0,
+    fog: true,
+  });
+  const snowMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 0.16,
+    roughness: 0.75,
+  });
+
+  const lower = new THREE.Mesh(new THREE.ConeGeometry(46, 38, 28), bodyMat);
+  lower.position.y = 17;
+  group.add(lower);
+
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(16.8, 13.8, 28), snowMat);
+  cap.position.y = 29.3;
+  group.add(cap);
+
+  // Subtle snowy cloud halo curling around mountain waist
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.72,
+    roughness: 1.0,
+  });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(6.5, 0), cloudMat);
+    puff.position.set(Math.cos(a) * 28, 7.5 + (i % 2) * 2.2, Math.sin(a) * 18);
+    puff.scale.set(1.6, 0.55, 1.0);
+    group.add(puff);
+  }
+  return group;
+}
+
+/**
+ * Distant lush twin tropical volcano peaks for おてがる縁日リゾート島.
+ */
+export function createTropicalPeaksGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const peakMatA = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.88 });
+  const peakMatB = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.88 });
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+
+  const specs = [
+    { x: -24, r: 22, h: 24, mat: peakMatA },
+    { x: 18, r: 28, h: 30, mat: peakMatB },
+    { x: 48, r: 16, h: 16, mat: peakMatA },
+  ];
+  specs.forEach((s) => {
+    const base = new THREE.Mesh(new THREE.ConeGeometry(s.r * 1.08, s.h * 0.45, 14), rockMat);
+    base.position.set(s.x, s.h * 0.14, 0);
+    const top = new THREE.Mesh(new THREE.ConeGeometry(s.r, s.h, 14), s.mat);
+    top.position.set(s.x, s.h * 0.48, 0);
+    group.add(base, top);
+  });
+  return group;
+}
+
+/**
+ * Cheerful giant Festival Blimp / Sky Airship cruising slowly overhead with spinning tail propeller.
+ */
+export function createFestivalBlimpGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.3,
+    metalness: 0.12,
+  });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xff4757, roughness: 0.38 });
+  const finMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
+  const gondolaMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xfacc15,
+    emissiveIntensity: 0.9,
+  });
+
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12), hullMat);
+  hull.scale.set(2.35, 1.0, 1.0);
+  group.add(hull);
+
+  // Red festival stripe encircling waist
+  const band = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.24, 8, 22), stripeMat);
+  band.rotation.y = Math.PI / 2;
+  group.add(band);
+
+  // Golden tail fins
+  [
+    [0, 1.5, 0, 0, 0],
+    [0, -1.5, 0, 0, 0],
+    [0, 0, 1.5, Math.PI / 2, 0],
+    [0, 0, -1.5, Math.PI / 2, 0],
+  ].forEach(([fx, fy, fz, rx]) => {
+    const fin = new THREE.Mesh(new RoundedBoxGeometry(2.4, 1.35, 0.22, 1, 0.05), finMat);
+    fin.position.set(-4.6 + fx, fy, fz);
+    fin.rotation.x = rx;
+    group.add(fin);
+  });
+
+  // Passenger gondola & glowing windows
+  const gondola = new THREE.Mesh(new RoundedBoxGeometry(3.2, 1.15, 1.25, 2, 0.14), gondolaMat);
+  gondola.position.set(0.3, -2.95, 0);
+  group.add(gondola);
+  [-0.9, 0, 0.9].forEach((wx) => {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 1.32), glowMat);
+    w.position.set(0.3 + wx, -2.9, 0);
+    group.add(w);
+  });
+
+  // Animated rear propeller
+  const propPivot = new THREE.Group();
+  propPivot.position.set(-6.15, 0, 0);
+  const blade1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.28), stripeMat);
+  const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 2.2), stripeMat);
+  propPivot.add(blade1, blade2);
+  group.add(propPivot);
+  group.userData.propPivot = propPivot;
+
+  return group;
+}
+
+/**
+ * Cascading sparkling cliff waterfall with animated foam ribbon & churning base splash ring.
+ */
+export function createWaterfallGroup(height = 3.2, width = 3.6): THREE.Group {
+  const group = new THREE.Group();
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.25,
+    transparent: true,
+    opacity: 0.86,
+    roughness: 0.12,
+  });
+  const foamMat = new THREE.MeshStandardMaterial({
+    color: 0xf0f9ff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.28,
+    transparent: true,
+    opacity: 0.9,
+    roughness: 0.35,
+  });
+
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.36), waterMat);
+  sheet.position.y = -height * 0.5;
+  group.add(sheet);
+
+  // White frothy vertical streaks
+  const streaks: THREE.Mesh[] = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = (i - 1.5) * (width * 0.24);
+    const streak = new THREE.Mesh(new THREE.BoxGeometry(0.28, height * 0.38, 0.44), foamMat);
+    streak.position.set(sx, -height * (0.2 + (i % 2) * 0.35), 0.04);
+    group.add(streak);
+    streaks.push(streak);
+  }
+
+  // Churning splash puff ring at base
+  const splash = new THREE.Mesh(new THREE.TorusGeometry(width * 0.52, 0.36, 8, 18), foamMat);
+  splash.rotation.x = Math.PI / 2;
+  splash.position.set(0, -height + 0.06, 0.45);
+  splash.scale.set(1.1, 0.58, 1);
+  group.add(splash);
+
+  group.userData.streaks = streaks;
+  group.userData.splash = splash;
+  group.userData.fallHeight = height;
+  return group;
+}
+
+/**
+ * Grand Festival Entry Arch (スタート門) placed behind tile 0 so START tile stays 100% unobstructed.
+ */
+export function createGrandStartArchGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.38 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+  const lanternMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.72,
+  });
+
+  [-2.2, 2.2].forEach((px) => {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 4.1, 10), redMat);
+    col.position.set(px, 2.05, 0);
+    col.castShadow = true;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.36, 10), whiteMat);
+    base.position.set(px, 0.18, 0);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lanternMat);
+    lantern.scale.set(0.85, 1.22, 0.85);
+    lantern.position.set(px, 2.65, 0.38);
+    group.add(col, base, lantern);
+  });
+
+  const beam = new THREE.Mesh(new RoundedBoxGeometry(5.6, 0.72, 0.42, 2, 0.08), whiteMat);
+  beam.position.set(0, 4.05, 0);
+  beam.castShadow = true;
+  const trim = new THREE.Mesh(new RoundedBoxGeometry(5.9, 0.18, 0.54, 1, 0.04), goldMat);
+  trim.position.set(0, 4.46, 0);
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), goldMat);
+  star.position.set(0, 4.95, 0);
+  group.add(beam, trim, star);
+
+  // Festive overhead pennant triangles
+  const flagColors = [0xff4757, 0x0ea5e9, 0xfacc15, 0x10b981, 0xa855f7];
+  for (let i = 0; i < 5; i++) {
+    const flag = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 0.58, 3),
+      new THREE.MeshStandardMaterial({ color: flagColors[i], roughness: 0.5 }),
+    );
+    flag.rotation.z = Math.PI;
+    flag.position.set(-1.6 + i * 0.8, 3.42, 0.18);
+    group.add(flag);
+  }
+
+  return group;
+}
+
+/**
+ * Simple graceful soaring seagull silhouette (left/right wings pivot smoothly in animation loop).
+ */
+export function createSeagullGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const wingGeo = new THREE.BoxGeometry(0.95, 0.06, 0.28);
+  const left = new THREE.Mesh(wingGeo, mat);
+  left.position.x = -0.46;
+  const right = new THREE.Mesh(wingGeo, mat);
+  right.position.x = 0.46;
+  const leftPivot = new THREE.Group();
+  leftPivot.add(left);
+  const rightPivot = new THREE.Group();
+  rightPivot.add(right);
+  group.add(leftPivot, rightPivot);
+  group.userData.leftWing = leftPivot;
+  group.userData.rightWing = rightPivot;
+  return group;
+}
+
+/**
+ * Towering golden light beacon cone rising softly from the Goal summit so destination reads immediately.
+ */
+export function createGoalBeaconGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 1.85, 22, 20, 1, true), mat);
+  beam.position.y = 11.2;
+  group.add(beam);
+  return group;
+}
+

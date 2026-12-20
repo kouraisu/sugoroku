@@ -1,0 +1,211 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidRoomCode(id) {
+      return id is string && id.size() == 6 && id.matches('^[A-Z0-9]{6}$');
+    }
+    function isRoomMember(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+    }
+    function isRoomHost(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid;
+    }
+
+    // ---- Validation Blueprints (called on BOTH create & update) ----
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'roomId', 'hostId', 'hostName', 'courseId', 'winRule', 'cpuDifficulty',
+          'status', 'memberCount', 'turnNumber', 'currentPlayerIndex', 'activeUid',
+          'phase', 'diceValues', 'diceBonus', 'statusMessage', 'players',
+          'pendingMiniGame', 'pendingRoundKey', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'hostId', 'hostName', 'courseId', 'winRule', 'cpuDifficulty',
+          'status', 'memberCount', 'turnNumber', 'currentPlayerIndex', 'activeUid',
+          'phase', 'diceValues', 'diceBonus', 'statusMessage', 'players',
+          'pendingMiniGame', 'pendingRoundKey', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(data.roomId)
+        && isValidId(data.hostId)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
+        && data.courseId in ['short', 'standard']
+        && data.winRule in ['star_goal', 'goal_race', 'star_target']
+        && data.cpuDifficulty in ['easy', 'normal', 'hard']
+        && data.status in ['waiting', 'playing', 'finished']
+        && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 4
+        && data.turnNumber is number && data.turnNumber >= 1 && data.turnNumber <= 999
+        && data.currentPlayerIndex is number && data.currentPlayerIndex >= 0 && data.currentPlayerIndex <= 3
+        && data.activeUid is string && data.activeUid.size() <= 128
+        && data.phase in ['ready', 'rolling', 'moving', 'branch_choice', 'tile_event', 'shop', 'minigame_intro', 'minigame_play', 'minigame_result', 'duel_select']
+        && data.diceValues is list && data.diceValues.size() <= 4
+        && (data.diceValues.size() == 0 || data.diceValues[0] is number)
+        && data.diceBonus is number && data.diceBonus >= 0 && data.diceBonus <= 50
+        && data.statusMessage is string && data.statusMessage.size() <= 160
+        && data.players is list && data.players.size() <= 4
+        && (data.players.size() == 0 || data.players[0] is map)
+        && data.pendingMiniGame is string && data.pendingMiniGame.size() <= 40
+        && data.pendingRoundKey is string && data.pendingRoundKey.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'characterId', 'seatIndex', 'ready', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'characterId', 'seatIndex', 'ready', 'joinedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 20
+        && data.characterId in ['kitsune', 'tanuki', 'kappa', 'maneki']
+        && data.seatIndex is number && data.seatIndex >= 0 && data.seatIndex <= 3
+        && data.ready is bool
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidScore(data) {
+      return data.keys().hasAll(['uid', 'seatIndex', 'roundKey', 'miniGameId', 'score', 'submittedAt'])
+        && data.keys().hasOnly(['uid', 'seatIndex', 'roundKey', 'miniGameId', 'score', 'submittedAt'])
+        && isValidId(data.uid)
+        && data.seatIndex is number && data.seatIndex >= 0 && data.seatIndex <= 3
+        && isValidId(data.roundKey)
+        && data.miniGameId is string && data.miniGameId.size() >= 1 && data.miniGameId.size() <= 40
+        && data.score is number && data.score >= 0 && data.score <= 2000
+        && data.submittedAt is timestamp;
+    }
+
+    // ---- Online Rooms ----
+    match /rooms/{roomId} {
+      // Single-doc get allowed for verified signed-in users entering a 6-char room code
+      allow get: if isSignedIn() && isValidRoomCode(roomId);
+      // List strictly scoped to the host's own rooms (prevents scraping)
+      allow list: if isSignedIn() && resource.data.hostId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomId)
+        && isValidRoom(incoming())
+        && incoming().roomId == roomId
+        && incoming().hostId == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomId)
+        && isValidRoom(incoming())
+        // Terminal state lock & immortal fields
+        && existing().status != 'finished'
+        && incoming().roomId == existing().roomId
+        && incoming().hostId == existing().hostId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Host updates lobby settings while waiting
+          (
+            existing().hostId == request.auth.uid
+            && existing().status == 'waiting'
+            && incoming().status == 'waiting'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'courseId', 'winRule', 'cpuDifficulty', 'updatedAt'
+            ])
+          )
+          // Action 2: New friend atomically joins room (must create their member doc in same batch)
+          || (
+            existing().status == 'waiting'
+            && incoming().status == 'waiting'
+            && incoming().memberCount == existing().memberCount + 1
+            && incoming().memberCount <= 4
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid))
+          )
+          // Action 3: Host starts the match
+          || (
+            existing().hostId == request.auth.uid
+            && existing().status == 'waiting'
+            && incoming().status == 'playing'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'players', 'currentPlayerIndex', 'activeUid', 'turnNumber',
+              'phase', 'diceValues', 'diceBonus', 'statusMessage',
+              'pendingMiniGame', 'pendingRoundKey', 'updatedAt'
+            ])
+          )
+          // Action 4: Host or active player advances turn state during active game
+          || (
+            existing().status == 'playing'
+            && (existing().hostId == request.auth.uid || existing().activeUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'players', 'currentPlayerIndex', 'activeUid', 'turnNumber',
+              'phase', 'diceValues', 'diceBonus', 'statusMessage',
+              'pendingMiniGame', 'pendingRoundKey', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidRoomCode(roomId) && resource.data.hostId == request.auth.uid;
+
+      // ---- Subcollection: Room Members (Master Gate) ----
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(memberUid)
+          && (memberUid == request.auth.uid || isRoomHost(roomId) || isRoomMember(roomId));
+        allow list: if isSignedIn() && (isRoomHost(roomId) || isRoomMember(roomId));
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidMember(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomId))
+          && getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
+
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'characterId', 'ready'])
+          && exists(/databases/$(database)/documents/rooms/$(roomId))
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'waiting';
+
+        allow delete: if isSignedIn() && isValidRoomCode(roomId) && isValidId(memberUid)
+          && (memberUid == request.auth.uid || isRoomHost(roomId));
+      }
+
+      // ---- Subcollection: Mini-Game Round Scores ----
+      match /scores/{scoreId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(scoreId)
+          && (isRoomHost(roomId) || isRoomMember(roomId));
+        allow list: if isSignedIn() && (isRoomHost(roomId) || isRoomMember(roomId));
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(scoreId)
+          && isValidScore(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().submittedAt == request.time
+          && isRoomMember(roomId)
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing'
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.pendingRoundKey == incoming().roundKey;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

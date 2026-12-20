@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { CHARACTERS } from '../../game/boardData';
 import { sound } from '../../game/sound';
+import { createCharacterPawnGroup } from '../../three/models';
 import {
+  createContactShadowTexture,
   createDarumaFaceTexture,
   createEmaKanjiTexture,
   createWoodBoardTexture,
@@ -19,15 +22,26 @@ interface FallingItem3D {
   shadow: THREE.Mesh;
 }
 
-export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(12.0);
   const basketXRef = useRef(0); // -4.4 .. 4.4
   const scoreRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
   const finishedRef = useRef(false);
+  const catchBounceRef = useRef(0);
+  const hurtRecoilRef = useRef(0);
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
 
   useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) {
         e.preventDefault();
@@ -43,20 +57,25 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [isCpuControlled]);
 
   return (
     <div className="flex flex-col items-center gap-3 select-none">
       <div className="flex items-center justify-between w-full max-w-xl text-sm font-bold px-1">
         <span>残り: <span className="font-num text-lg text-[#D9381E]">{timeLeft.toFixed(1)}s</span></span>
-        <span className="text-xs text-[#57605A]">小判+10 · 達磨+25 · 鉄球-15 (← → / マウス移動)</span>
+        <span className="text-xs text-[#57605A]">
+          {isCpuControlled
+            ? `AI (${player.name}) がカゴを操作中…`
+            : '小判+10 · 達磨+25 · 鉄球-15 (← → / マウス移動)'}
+        </span>
         <span>得点: <span className="font-num text-xl text-[#1F2421]">{score}</span></span>
       </div>
 
       <MiniGame3DStage
         ariaLabel="3D小判キャッチステージ"
         skyHex={0xbae6fd}
-        className="h-64 sm:h-72 w-full max-w-xl cursor-ew-resize"
+        timeScale={timeScale}
+        className={`h-64 sm:h-72 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-ew-resize'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
           camera.position.set(0, 3.6, 8.6);
           camera.lookAt(0, 1.8, 0);
@@ -85,18 +104,26 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
             scene.add(post, lant);
           });
 
-          // 3D Woven Bamboo Basket
+          // 3D Woven Bamboo Basket carried by the Player's Character Pawn
           const basketGroup = new THREE.Group();
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const carrierPawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          carrierPawn.scale.setScalar(1.22);
+          carrierPawn.position.set(0, 0, -0.78);
+          basketGroup.add(carrierPawn);
+          const carrierBody = carrierPawn.getObjectByName('bodyGroup') ?? carrierPawn;
+
           const bambooMat = track(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 }));
           const rimMat = track(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.65 }));
           const cupGeo = track(new THREE.CylinderGeometry(0.92, 0.68, 0.68, 18));
           const cup = new THREE.Mesh(cupGeo, bambooMat);
-          cup.position.y = 0.34;
+          cup.position.set(0, 0.42, 0.12);
           cup.castShadow = true;
           const rimGeo = track(new THREE.TorusGeometry(0.92, 0.08, 8, 20));
           const rim = new THREE.Mesh(rimGeo, rimMat);
           rim.rotation.x = Math.PI / 2;
-          rim.position.y = 0.68;
+          rim.position.set(0, 0.76, 0.12);
           basketGroup.add(cup, rim);
           scene.add(basketGroup);
 
@@ -156,25 +183,88 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
           return {
             onPointerMove: (ndcX) => {
-              basketXRef.current = Math.max(-4.3, Math.min(4.3, ndcX * 4.8));
+              if (!isCpuControlled) {
+                basketXRef.current = Math.max(-4.3, Math.min(4.3, ndcX * 4.8));
+              }
             },
             onFrame: (dt, elapsed) => {
               gameTime += dt;
               const rem = Math.max(0, 12.0 - gameTime);
               setTimeLeft(rem);
 
-              let dir = 0;
-              if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) dir -= 1;
-              if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) dir += 1;
-              if (dir !== 0) {
-                basketXRef.current = Math.max(-4.3, Math.min(4.3, basketXRef.current + dir * 7.2 * dt));
+              if (isCpuControlled) {
+                // Real AI evaluates falling items on screen and steers basket
+                const dodgeIron = cpuDifficulty === 'hard' ? 1.0 : cpuDifficulty === 'normal' ? 0.72 : 0.3;
+                const moveSpeed = cpuDifficulty === 'hard' ? 8.2 : cpuDifficulty === 'normal' ? 5.9 : 3.9;
+                const senseY = cpuDifficulty === 'hard' ? 4.8 : cpuDifficulty === 'normal' ? 3.8 : 2.9;
+
+                let bestTargetX = basketXRef.current;
+                let bestScore = -999;
+                let nearestIron: FallingItem3D | null = null;
+                let nearestIronTime = 99;
+
+                for (const it of activeItems) {
+                  if (it.y > senseY || it.y < 0.25) continue;
+                  const eta = Math.max(0.05, (it.y - 0.7) / Math.max(0.8, it.speed));
+                  const distX = Math.abs(it.x - basketXRef.current);
+                  if (it.kind === 'iron') {
+                    if (eta < nearestIronTime && distX < 1.35 && dodgeIron > 0.35) {
+                      nearestIronTime = eta;
+                      nearestIron = it;
+                    }
+                    continue;
+                  }
+                  const value = it.kind === 'daruma' ? (cpuDifficulty === 'easy' ? 14 : 26) : 12;
+                  const reachablePenalty = distX * 1.4 + eta * 5.0;
+                  const priority = value - reachablePenalty;
+                  if (priority > bestScore) {
+                    bestScore = priority;
+                    bestTargetX = it.x;
+                  }
+                }
+
+                if (nearestIron && nearestIronTime < 0.55) {
+                  const escapeDir = basketXRef.current >= nearestIron.x ? 1 : -1;
+                  bestTargetX = nearestIron.x + escapeDir * 1.9;
+                }
+
+                bestTargetX = Math.max(-4.3, Math.min(4.3, bestTargetX));
+                const diff = bestTargetX - basketXRef.current;
+                if (Math.abs(diff) > 0.08) {
+                  const step = Math.sign(diff) * Math.min(Math.abs(diff), moveSpeed * dt);
+                  basketXRef.current = Math.max(-4.3, Math.min(4.3, basketXRef.current + step));
+                }
+              } else {
+                let dir = 0;
+                if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) dir -= 1;
+                if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) dir += 1;
+                if (dir !== 0) {
+                  basketXRef.current = Math.max(-4.3, Math.min(4.3, basketXRef.current + dir * 7.2 * dt));
+                }
               }
 
+              const prevX = basketGroup.position.x;
               basketGroup.position.x = THREE.MathUtils.lerp(
                 basketGroup.position.x,
                 basketXRef.current,
                 1 - Math.exp(-16 * dt),
               );
+              const moveVx = (basketGroup.position.x - prevX) / Math.max(0.008, dt);
+              catchBounceRef.current = Math.max(0, catchBounceRef.current - dt * 5.2);
+              hurtRecoilRef.current = Math.max(0, hurtRecoilRef.current - dt * 3.8);
+
+              // Dynamic lean & bounce makes it feel like controlling your character
+              const leanTarget = THREE.MathUtils.clamp(-moveVx * 0.032, -0.26, 0.26);
+              carrierBody.rotation.z = THREE.MathUtils.lerp(
+                carrierBody.rotation.z,
+                leanTarget,
+                1 - Math.exp(-12 * dt),
+              );
+              carrierBody.rotation.x = -hurtRecoilRef.current * 0.42;
+              carrierPawn.position.y =
+                catchBounceRef.current * 0.32 +
+                Math.min(0.14, Math.abs(moveVx) * 0.015) * Math.abs(Math.sin(elapsed * 14));
+              carrierPawn.rotation.y = THREE.MathUtils.clamp(moveVx * 0.045, -0.45, 0.45);
 
               spawnTimer += dt;
               if (spawnTimer >= 0.44 && rem > 0.6) {
@@ -190,16 +280,19 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
                 const sScale = Math.max(0.35, 1 - it.y / 6.5);
                 it.shadow.scale.setScalar(sScale);
 
-                const caught = it.y <= 0.9 && it.y >= 0.15 && Math.abs(it.x - basketGroup.position.x) <= 1.1;
+                const caught = it.y <= 0.95 && it.y >= 0.15 && Math.abs(it.x - basketGroup.position.x) <= 1.15;
                 if (caught) {
                   if (it.kind === 'koban') {
                     scoreRef.current += 10;
+                    catchBounceRef.current = 0.7;
                     sound.playCoin();
                   } else if (it.kind === 'daruma') {
                     scoreRef.current += 25;
+                    catchBounceRef.current = 1.0;
                     sound.playSuccess();
                   } else {
                     scoreRef.current = Math.max(0, scoreRef.current - 15);
+                    hurtRecoilRef.current = 1.0;
                     sound.playMinus();
                   }
                   setScore(scoreRef.current);
@@ -216,7 +309,7 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
               if (rem <= 0 && !finishedRef.current) {
                 finishedRef.current = true;
-                onFinish(scoreRef.current);
+                finishRef.current(scoreRef.current);
               }
             },
           };
@@ -227,80 +320,147 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 };
 
 /* 5. 瞬間！早撃ち侍 (3D) */
-export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  rivalPlayers = [],
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [round, setRound] = useState(1);
   const [stage, setStage] = useState<'wait' | 'ready' | 'done'>('wait');
   const [totalScore, setTotalScore] = useState(0);
+  const [cpuFlash, setCpuFlash] = useState(false);
   const [feedback, setFeedback] = useState('合図が出るまで待機…');
-  const signalTimeRef = useRef(0);
   const scoreRef = useRef(0);
+  const roundRef = useRef(1);
   const stageRef = useRef<'wait' | 'ready' | 'done'>('wait');
-  const timerRef = useRef<number | null>(null);
   const dashRef = useRef(0);
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
 
-  const startRound = (nextRound: number) => {
+  // Virtual clock state inside rAF so 1x/2x/4x speed applies live
+  const phaseTimerRef = useRef(0);
+  const readyDelayRef = useRef(1.5);
+  const readyElapsedRef = useRef(0);
+  const doneDelayRef = useRef(0.95);
+  const cpuReactRef = useRef(0.32);
+  const cpuFoulAtRef = useRef<number | null>(null);
+  const handleDrawRef = useRef<() => void>(() => {});
+
+  const setupRoundState = (nextRound: number) => {
+    roundRef.current = nextRound;
     setRound(nextRound);
     stageRef.current = 'wait';
     setStage('wait');
     dashRef.current = 0;
-    setFeedback('構えて……まだ動くな！');
-    const delay = 1100 + Math.random() * 1700;
-    timerRef.current = window.setTimeout(() => {
-      stageRef.current = 'ready';
-      setStage('ready');
-      signalTimeRef.current = performance.now();
-      sound.playDrum('ka');
-      setFeedback('今だ！！抜け！！');
-    }, delay);
-  };
+    phaseTimerRef.current = 0;
+    readyElapsedRef.current = 0;
+    readyDelayRef.current = 1.1 + Math.random() * 1.5;
+    doneDelayRef.current = 0.95;
+    setFeedback(isCpuControlled ? `${player.name} が構えて待機中…` : '構えて……まだ動くな！');
 
-  useEffect(() => {
-    startRound(1);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+    const foulProb = cpuDifficulty === 'hard' ? 0.02 : cpuDifficulty === 'easy' ? 0.18 : 0.07;
+    cpuFoulAtRef.current =
+      isCpuControlled && Math.random() < foulProb ? 0.55 + Math.random() * 0.45 : null;
+    cpuReactRef.current =
+      cpuDifficulty === 'hard'
+        ? 0.16 + Math.random() * 0.14
+        : cpuDifficulty === 'easy'
+          ? 0.36 + Math.random() * 0.24
+          : 0.26 + Math.random() * 0.18;
+  };
 
   const handleDraw = () => {
     if (stageRef.current === 'done') return;
 
+    if (isCpuControlled) {
+      setCpuFlash(true);
+      window.setTimeout(() => setCpuFlash(false), 140);
+    }
+
     if (stageRef.current === 'wait') {
-      if (timerRef.current) clearTimeout(timerRef.current);
       sound.playFail();
       stageRef.current = 'done';
       setStage('done');
+      phaseTimerRef.current = 0;
       setFeedback('お手つき！フライングで +0点');
     } else if (stageRef.current === 'ready') {
-      const ms = Math.round(performance.now() - signalTimeRef.current);
+      const ms = Math.round(readyElapsedRef.current * 1000);
       const pts = Math.max(15, Math.round(115 - ms / 6));
       scoreRef.current += pts;
       setTotalScore(scoreRef.current);
       stageRef.current = 'done';
       setStage('done');
+      phaseTimerRef.current = 0;
       dashRef.current = 1.0;
       sound.playSuccess();
       setFeedback(`${ms}ms で抜刀！ +${pts}点`);
     }
-
-    setTimeout(() => {
-      if (round >= 3) {
-        onFinish(scoreRef.current);
-      } else {
-        startRound(round + 1);
-      }
-    }, 950);
   };
+  handleDrawRef.current = handleDraw;
 
   useEffect(() => {
+    setupRoundState(1);
+    let lastNow = performance.now();
+    let raf = 0;
+    let finished = false;
+    const tick = (now: number) => {
+      if (finished) return;
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      const dt = rawDt * timeScaleRef.current;
+
+      if (stageRef.current === 'wait') {
+        phaseTimerRef.current += dt;
+        if (cpuFoulAtRef.current !== null && phaseTimerRef.current >= cpuFoulAtRef.current) {
+          cpuFoulAtRef.current = null;
+          handleDrawRef.current();
+        } else if (phaseTimerRef.current >= readyDelayRef.current) {
+          stageRef.current = 'ready';
+          setStage('ready');
+          readyElapsedRef.current = 0;
+          sound.playDrum('ka');
+          setFeedback('今だ！！抜け！！');
+        }
+      } else if (stageRef.current === 'ready') {
+        readyElapsedRef.current += dt;
+        if (isCpuControlled && readyElapsedRef.current >= cpuReactRef.current) {
+          handleDrawRef.current();
+        }
+      } else if (stageRef.current === 'done') {
+        phaseTimerRef.current += dt;
+        if (phaseTimerRef.current >= doneDelayRef.current) {
+          if (roundRef.current >= 3) {
+            finished = true;
+            finishRef.current(scoreRef.current);
+            return;
+          }
+          setupRoundState(roundRef.current + 1);
+        }
+      }
+
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cpuDifficulty, isCpuControlled]);
+
+  useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        if (!e.repeat) handleDraw();
+        if (!e.repeat) handleDrawRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [isCpuControlled]);
 
   return (
     <div className="flex flex-col items-center gap-3 py-1 select-none">
@@ -315,7 +475,8 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <MiniGame3DStage
         ariaLabel="3D早撃ち侍道場ステージ"
         skyHex={0xfde68a}
-        className="h-56 sm:h-64 w-full max-w-xl cursor-pointer"
+        timeScale={timeScale}
+        className={`h-56 sm:h-64 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-pointer'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
           camera.position.set(0, 2.5, 6.8);
           camera.lookAt(0, 1.0, 0);
@@ -328,27 +489,26 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           floor.receiveShadow = true;
           scene.add(floor);
 
-          const buildSamurai = (colorHex: number, dirSign: number) => {
-            const g = new THREE.Group();
-            const bodyMat = track(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 }));
-            const skinMat = track(new THREE.MeshStandardMaterial({ color: 0xfed7aa, roughness: 0.5 }));
-            const bladeMat = track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 }));
+          const shadowTex = track(createContactShadowTexture());
+          const bladeMat = track(
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 }),
+          );
+          const rivalId = rivalPlayers[0]?.characterId ?? (player.characterId === 'kitsune' ? 'tanuki' : 'kitsune');
 
-            const torso = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.45, 0.9, 16)), bodyMat);
-            torso.position.y = 0.45;
-            const head = new THREE.Mesh(track(new THREE.SphereGeometry(0.34, 16, 14)), skinMat);
-            head.position.y = 1.12;
-            const hat = new THREE.Mesh(track(new THREE.ConeGeometry(0.55, 0.28, 16)), bodyMat);
-            hat.position.y = 1.42;
-            const sword = new THREE.Mesh(track(new THREE.BoxGeometry(1.15, 0.08, 0.06)), bladeMat);
-            sword.position.set(0.55 * dirSign, 0.68, 0.25);
-            g.add(torso, head, hat, sword);
+          const buildDuelist = (charId: typeof player.characterId, dirSign: number) => {
+            const meta = CHARACTERS[charId];
+            const g = createCharacterPawnGroup(charId, meta.color, shadowTex);
+            g.scale.setScalar(1.38);
+            g.rotation.y = dirSign > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+            const sword = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.08, 1.1)), bladeMat);
+            sword.position.set(0.32 * dirSign, 0.68, 0.56);
+            g.add(sword);
             return { g, sword };
           };
 
-          const playerSamurai = buildSamurai(0xd9381e, 1);
+          const playerSamurai = buildDuelist(player.characterId, 1);
           playerSamurai.g.position.set(-2.1, 0, 0);
-          const rivalSamurai = buildSamurai(0x1d4e89, -1);
+          const rivalSamurai = buildDuelist(rivalId, -1);
           rivalSamurai.g.position.set(2.1, 0, 0);
           scene.add(playerSamurai.g, rivalSamurai.g);
 
@@ -371,7 +531,9 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           scene.add(slashArc);
 
           return {
-            onPointerDown: () => handleDraw(),
+            onPointerDown: () => {
+              if (!isCpuControlled) handleDrawRef.current();
+            },
             onFrame: (dt, elapsed) => {
               const st = stageRef.current;
               const bgHex = st === 'ready' ? 0xfca5a5 : st === 'wait' ? 0x1e293b : 0xfde68a;
@@ -405,20 +567,31 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
       <button
         type="button"
+        disabled={isCpuControlled}
         onClick={handleDraw}
-        className={`w-64 rounded-xl py-3.5 font-display text-lg font-black shadow-sm transition-colors ${
+        className={`w-64 rounded-xl py-3.5 font-display text-lg font-black shadow-sm transition-all ${
+          cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : ''
+        } ${
           stage === 'ready'
             ? 'bg-[#D9381E] text-white'
             : 'bg-[#1F2421] text-white hover:bg-[#343B37]'
         }`}
       >
-        {stage === 'ready' ? '抜け！！(クリック/Space)' : '構えて待機…'}
+        {isCpuControlled
+          ? stage === 'ready'
+            ? 'AIが反応中！！'
+            : stage === 'done'
+              ? '決着！'
+              : `AIが集中中…`
+          : stage === 'ready'
+            ? '抜け！！(クリック/Space)'
+            : '構えて待機…'}
       </button>
     </div>
   );
 };
 
-/* 6. 記憶力！お寿司オーダー (3D) */
+/* 6. 記憶力！お寿司オーダー (3D・難度強化) */
 const SUSHI_MENU = [
   { id: 'maguro', label: 'マグロ', color: '#D9381E', hex: 0xd9381e },
   { id: 'tamago', label: '玉子', color: '#D99B26', hex: 0xfacc15 },
@@ -426,112 +599,213 @@ const SUSHI_MENU = [
   { id: 'ika', label: 'イカ', color: '#4A5568', hex: 0xf1f5f9 },
   { id: 'matcha', label: '抹茶', color: '#2E7D5B', hex: 0x10b981 },
   { id: 'ikura', label: 'イクラ', color: '#C46218', hex: 0xf97316 },
+  { id: 'salmon', label: 'サーモン', color: '#EA580C', hex: 0xfb923c },
+  { id: 'uni', label: 'ウニ', color: '#92400E', hex: 0xd97706 },
 ];
 
-export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+const SUSHI_ROUND_LENGTHS = [5, 6, 7] as const;
+const SUSHI_MEMORIZE_SECS = [2.0, 1.9, 1.8] as const;
+
+export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [round, setRound] = useState(1);
   const [targetOrder, setTargetOrder] = useState<string[]>([]);
   const [userInput, setUserInput] = useState<string[]>([]);
   const [phase, setPhase] = useState<'memorize' | 'input' | 'feedback'>('memorize');
+  const [memorizeRatio, setMemorizeRatio] = useState(1);
   const [score, setScore] = useState(0);
+  const [roundFeedback, setRoundFeedback] = useState('');
+  const [cpuPickedId, setCpuPickedId] = useState<string | null>(null);
+
   const scoreRef = useRef(0);
+  const chefBounceRef = useRef(0);
+  const roundRef = useRef(1);
+  const phaseRef = useRef<'memorize' | 'input' | 'feedback'>('memorize');
+  const targetOrderRef = useRef<string[]>([]);
+  const userInputRef = useRef<string[]>([]);
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
+  const phaseTimerRef = useRef(0);
+  const cpuTapTimerRef = useRef(0);
 
   const displayIdsRef = useRef<string[]>([]);
   displayIdsRef.current = phase === 'input' ? userInput : targetOrder;
 
   const setupRound = (r: number) => {
-    const len = r === 1 ? 4 : 5;
+    const len = SUSHI_ROUND_LENGTHS[r - 1] ?? 5;
     const seq: string[] = [];
     for (let i = 0; i < len; i++) {
       seq.push(SUSHI_MENU[Math.floor(Math.random() * SUSHI_MENU.length)].id);
     }
+    roundRef.current = r;
+    targetOrderRef.current = seq;
+    userInputRef.current = [];
+    phaseRef.current = 'memorize';
+    phaseTimerRef.current = 0;
+    cpuTapTimerRef.current = 0.4;
     setRound(r);
     setTargetOrder(seq);
     setUserInput([]);
+    setMemorizeRatio(1);
+    setRoundFeedback('');
     setPhase('memorize');
-    setTimeout(() => {
-      setPhase('input');
-    }, 2400);
   };
+
+  const pickSushiRef = useRef<(id: string) => void>(() => {});
+  const pickSushi = (id: string) => {
+    if (phaseRef.current !== 'input') return;
+    sound.playStep();
+    chefBounceRef.current = 0.85;
+    if (isCpuControlled) {
+      setCpuPickedId(id);
+      window.setTimeout(() => setCpuPickedId(null), 150);
+    }
+    const nextInput = [...userInputRef.current, id];
+    userInputRef.current = nextInput;
+    setUserInput(nextInput);
+
+    if (nextInput.length === targetOrderRef.current.length) {
+      let correctCount = 0;
+      let wrongCount = 0;
+      nextInput.forEach((val, idx) => {
+        if (val === targetOrderRef.current[idx]) correctCount += 1;
+        else wrongCount += 1;
+      });
+      const perfect = wrongCount === 0;
+      const roundDelta = correctCount * 10 - wrongCount * 3 + (perfect ? 20 : 0);
+      scoreRef.current = Math.max(0, scoreRef.current + roundDelta);
+      setScore(scoreRef.current);
+      if (perfect) {
+        chefBounceRef.current = 1.35;
+        sound.playSuccess();
+        setRoundFeedback(`全問正解！パーフェクト +${roundDelta}点`);
+      } else {
+        sound.playMinus();
+        setRoundFeedback(`正解${correctCount} / ミス${wrongCount} (${roundDelta >= 0 ? '+' : ''}${roundDelta}点)`);
+      }
+      phaseRef.current = 'feedback';
+      phaseTimerRef.current = 0;
+      setPhase('feedback');
+    }
+  };
+  pickSushiRef.current = pickSushi;
 
   useEffect(() => {
     setupRound(1);
-  }, []);
+    const recallProb = cpuDifficulty === 'hard' ? 0.86 : cpuDifficulty === 'easy' ? 0.42 : 0.65;
+    let lastNow = performance.now();
+    let raf = 0;
+    let finished = false;
+    const tick = (now: number) => {
+      if (finished) return;
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      const dt = rawDt * timeScaleRef.current;
 
-  const pickSushi = (id: string) => {
-    if (phase !== 'input') return;
-    sound.playStep();
-    const nextInput = [...userInput, id];
-    setUserInput(nextInput);
-
-    if (nextInput.length === targetOrder.length) {
-      let roundPts = 0;
-      let allMatch = true;
-      nextInput.forEach((val, idx) => {
-        if (val === targetOrder[idx]) roundPts += 12;
-        else allMatch = false;
-      });
-      if (allMatch) {
-        roundPts += 15;
-        sound.playSuccess();
-      } else {
-        sound.playMinus();
-      }
-      scoreRef.current += roundPts;
-      setScore(scoreRef.current);
-      setPhase('feedback');
-
-      setTimeout(() => {
-        if (round >= 2) {
-          onFinish(scoreRef.current);
-        } else {
-          setupRound(2);
+      if (phaseRef.current === 'memorize') {
+        const memDur = SUSHI_MEMORIZE_SECS[roundRef.current - 1] ?? 1.9;
+        phaseTimerRef.current += dt;
+        setMemorizeRatio(Math.max(0, 1 - phaseTimerRef.current / memDur));
+        if (phaseTimerRef.current >= memDur) {
+          phaseRef.current = 'input';
+          setMemorizeRatio(0);
+          setPhase('input');
+          cpuTapTimerRef.current = 0.42;
         }
-      }, 1000);
-    }
-  };
+      } else if (phaseRef.current === 'input' && isCpuControlled) {
+        cpuTapTimerRef.current -= dt;
+        if (cpuTapTimerRef.current <= 0) {
+          const slotIdx = userInputRef.current.length;
+          const correctId = targetOrderRef.current[slotIdx];
+          if (correctId) {
+            const pickId =
+              Math.random() < recallProb
+                ? correctId
+                : SUSHI_MENU[Math.floor(Math.random() * SUSHI_MENU.length)].id;
+            pickSushiRef.current(pickId);
+          }
+          cpuTapTimerRef.current = 0.42;
+        }
+      } else if (phaseRef.current === 'feedback') {
+        phaseTimerRef.current += dt;
+        if (phaseTimerRef.current >= 1.05) {
+          if (roundRef.current >= 3) {
+            finished = true;
+            finishRef.current(scoreRef.current);
+            return;
+          }
+          setupRound(roundRef.current + 1);
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cpuDifficulty, isCpuControlled]);
+
+  const currentMemDur = SUSHI_MEMORIZE_SECS[round - 1] ?? 1.9;
 
   return (
-    <div className="flex flex-col items-center gap-3 py-1 select-none">
-      <div className="flex items-center justify-between w-full max-w-xl text-sm font-bold px-1">
-        <span>注文 <span className="font-num">{round}</span> / 2</span>
-        <span className="text-[#D9381E]">
+    <div className="flex flex-col items-center gap-2.5 py-1 select-none">
+      <div className="flex items-center justify-between w-full max-w-xl text-sm font-bold px-1 gap-2">
+        <span className="shrink-0">注文 <span className="font-num">{round}</span> / 3</span>
+        <span className="text-[#D9381E] text-center truncate">
           {phase === 'memorize'
-            ? 'この順番を覚えて！(2.4秒)'
+            ? isCpuControlled
+              ? `${player.name} が暗記中… (${targetOrder.length}貫)`
+              : `順番を覚えて！(${currentMemDur.toFixed(1)}秒 · ${targetOrder.length}貫)`
             : phase === 'input'
-              ? `順番通りに握ろう (${userInput.length}/${targetOrder.length})`
-              : '答え合わせ！'}
+              ? isCpuControlled
+                ? `AIが握り中 (${userInput.length}/${targetOrder.length})`
+                : `順番通りに握ろう (${userInput.length}/${targetOrder.length} · ミス-3点)`
+              : roundFeedback || '答え合わせ！'}
         </span>
-        <span>得点: <span className="font-num text-xl text-[#D9381E]">{score}</span>点</span>
+        <span className="shrink-0">得点: <span className="font-num text-xl text-[#D9381E]">{score}</span>点</span>
+      </div>
+
+      {/* Memorize countdown bar */}
+      <div className="w-full max-w-xl h-2 rounded-full bg-[#E2E8F0] overflow-hidden">
+        <div
+          className="h-full bg-[#D9381E] transition-none"
+          style={{ width: `${phase === 'memorize' ? memorizeRatio * 100 : 0}%` }}
+        />
       </div>
 
       <MiniGame3DStage
         ariaLabel="3Dお寿司カウンターステージ"
         skyHex={0xfef3c7}
+        timeScale={timeScale}
         className="h-44 sm:h-48 w-full max-w-xl"
         onSetup={({ scene, camera, maxAniso, track }) => {
-          camera.position.set(0, 3.6, 5.4);
+          camera.position.set(0, 3.6, 5.9);
           camera.lookAt(0, 0.5, 0);
 
           const woodTex = track(createWoodBoardTexture(maxAniso));
           const getaMat = track(new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65 }));
-          const getaGeo = track(new THREE.BoxGeometry(7.6, 0.36, 2.2));
+          const getaGeo = track(new THREE.BoxGeometry(8.8, 0.36, 2.2));
           const geta = new THREE.Mesh(getaGeo, getaMat);
           geta.position.y = 0.18;
           geta.receiveShadow = true;
           scene.add(geta);
 
           const backbarMat = track(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 }));
-          const backbar = new THREE.Mesh(track(new THREE.BoxGeometry(8.2, 0.95, 0.3)), backbarMat);
+          const backbar = new THREE.Mesh(track(new THREE.BoxGeometry(9.2, 0.95, 0.3)), backbarMat);
           backbar.position.set(0, 0.48, -1.35);
           scene.add(backbar);
 
           const riceMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
           const noriMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.75 }));
           const plateMat = track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 }));
-          const riceGeo = track(new THREE.BoxGeometry(0.65, 0.32, 0.92));
-          const topGeo = track(new THREE.BoxGeometry(0.7, 0.18, 1.05));
-          const plateGeo = track(new THREE.CylinderGeometry(0.65, 0.55, 0.08, 18));
+          const riceGeo = track(new THREE.BoxGeometry(0.58, 0.3, 0.86));
+          const topGeo = track(new THREE.BoxGeometry(0.62, 0.18, 0.98));
+          const plateGeo = track(new THREE.CylinderGeometry(0.54, 0.46, 0.08, 18));
 
           const sushiGroup = new THREE.Group();
           scene.add(sushiGroup);
@@ -546,7 +820,7 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
             ids.forEach((id, idx) => {
               const info = SUSHI_MENU.find((s) => s.id === id) ?? SUSHI_MENU[0];
               const slot = new THREE.Group();
-              const spacing = 1.45;
+              const spacing = Math.min(1.36, 7.6 / Math.max(count, 1));
               const startX = -((count - 1) * spacing) / 2;
               slot.position.set(startX + idx * spacing, 0.4, 0);
 
@@ -555,8 +829,8 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
               if (id === 'matcha') {
                 const cupMat = track(new THREE.MeshStandardMaterial({ color: info.hex, roughness: 0.35 }));
-                const cup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.35, 0.28, 0.65, 16)), cupMat);
-                cup.position.y = 0.36;
+                const cup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.25, 0.62, 16)), cupMat);
+                cup.position.y = 0.34;
                 slot.add(cup);
               } else {
                 const rice = new THREE.Mesh(riceGeo, riceMat);
@@ -565,12 +839,12 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
                 const topMat = track(new THREE.MeshStandardMaterial({ color: info.hex, roughness: 0.35 }));
                 const top = new THREE.Mesh(topGeo, topMat);
-                top.position.y = 0.44;
+                top.position.y = 0.42;
                 slot.add(top);
 
-                if (id === 'tamago' || id === 'ikura') {
-                  const belt = new THREE.Mesh(track(new THREE.BoxGeometry(0.74, 0.34, 0.22)), noriMat);
-                  belt.position.y = 0.34;
+                if (id === 'tamago' || id === 'ikura' || id === 'uni') {
+                  const belt = new THREE.Mesh(track(new THREE.BoxGeometry(0.66, 0.32, 0.22)), noriMat);
+                  belt.position.y = 0.32;
                   slot.add(belt);
                 }
               }
@@ -578,8 +852,21 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
             });
           };
 
+          // Active Player 3D Character Pawn as Sushi Chef behind the counter
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const chefPawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          chefPawn.scale.setScalar(1.18);
+          chefPawn.position.set(0, 0.25, -1.78);
+          scene.add(chefPawn);
+          const chefBody = chefPawn.getObjectByName('bodyGroup') ?? chefPawn;
+
           return {
-            onFrame: (_dt, elapsed) => {
+            onFrame: (dt, elapsed) => {
+              chefBounceRef.current = Math.max(0, chefBounceRef.current - dt * 3.8);
+              chefPawn.position.y = 0.25 + chefBounceRef.current * 0.42 + Math.abs(Math.sin(elapsed * 3.2)) * 0.05;
+              chefBody.rotation.z = Math.sin(elapsed * 3.5) * 0.06;
+
               const ids = displayIdsRef.current;
               const key = ids.join(',');
               if (key !== renderedKey) {
@@ -595,14 +882,14 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       />
 
       {/* Order Tags (readability alongside 3D) */}
-      <div className="flex items-center justify-center gap-2 flex-wrap min-h-[30px]">
+      <div className="flex items-center justify-center gap-1.5 flex-wrap min-h-[30px]">
         {(phase === 'memorize' || phase === 'feedback' ? targetOrder : userInput).map((id, idx) => {
           const item = SUSHI_MENU.find((s) => s.id === id)!;
           return (
             <span
               key={idx}
               style={{ backgroundColor: item.color }}
-              className="rounded-lg px-2.5 py-1 text-xs font-black text-white shadow-sm"
+              className="rounded-lg px-2 py-1 text-xs font-black text-white shadow-sm"
             >
               {idx + 1}. {item.label}
             </span>
@@ -610,15 +897,17 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
         })}
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5 w-full max-w-md">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full max-w-xl">
         {SUSHI_MENU.map((item) => (
           <button
             key={item.id}
             type="button"
-            disabled={phase !== 'input'}
+            disabled={isCpuControlled || phase !== 'input'}
             onClick={() => pickSushi(item.id)}
             style={{ borderColor: item.color }}
-            className="rounded-xl border-2 bg-white py-2.5 text-sm font-black text-[#1F2421] shadow-sm transition-transform active:scale-95 hover:bg-[#FBF7EE] disabled:opacity-50"
+            className={`rounded-xl border-2 bg-white py-2 text-sm font-black text-[#1F2421] shadow-sm transition-transform hover:bg-[#FBF7EE] disabled:opacity-55 ${
+              cpuPickedId === item.id ? 'scale-95 ring-4 ring-[#FACC15] opacity-100!' : 'active:scale-95'
+            }`}
           >
             {item.label}
           </button>
@@ -638,7 +927,13 @@ const KANJI_PAIRS: [string, string][] = [
   ['白', '百'],
 ];
 
-export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [stage, setStage] = useState(1);
   const [timeLeft, setTimeLeft] = useState(15.0);
   const [grid, setGrid] = useState<{ chars: string[]; oddIdx: number }>({ chars: [], oddIdx: 0 });
@@ -648,7 +943,13 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
   const stageRef = useRef(1);
   const gridRef = useRef<{ chars: string[]; oddIdx: number }>({ chars: [], oddIdx: 0 });
   const cursorRef = useRef(0);
+  const timeLeftRef = useRef(15.0);
   const finishedRef = useRef(false);
+  const cheerRef = useRef(0);
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
 
   const buildStage = (st: number) => {
     const [common, odd] = KANJI_PAIRS[Math.floor(Math.random() * KANJI_PAIRS.length)];
@@ -662,34 +963,17 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
     setStage(st);
   };
 
-  useEffect(() => {
-    buildStage(1);
-    const start = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      if (finishedRef.current) return;
-      const rem = Math.max(0, 15.0 - (now - start) / 1000);
-      setTimeLeft(rem);
-      if (rem <= 0) {
-        finishedRef.current = true;
-        onFinish(scoreRef.current);
-        return;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [onFinish]);
-
+  const handlePickRef = useRef<(idx: number) => void>(() => {});
   const handlePick = (idx: number) => {
     if (finishedRef.current) return;
     if (idx === gridRef.current.oddIdx) {
       sound.playSuccess();
+      cheerRef.current = 1.0;
       scoreRef.current += 35;
       setScore(scoreRef.current);
       if (stageRef.current >= 3) {
         finishedRef.current = true;
-        onFinish(scoreRef.current + Math.round(timeLeft * 3));
+        finishRef.current(scoreRef.current + Math.round(timeLeftRef.current * 3));
       } else {
         buildStage(stageRef.current + 1);
       }
@@ -699,8 +983,70 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       setScore(scoreRef.current);
     }
   };
+  handlePickRef.current = handlePick;
 
   useEffect(() => {
+    buildStage(1);
+    let lastNow = performance.now();
+    let elapsed = 0;
+    let scanTimer = cpuDifficulty === 'hard' ? 0.25 : cpuDifficulty === 'easy' ? 0.52 : 0.36;
+    let targetCell = Math.floor(Math.random() * 16);
+    let raf = 0;
+    const scanInterval = cpuDifficulty === 'hard' ? 0.22 : cpuDifficulty === 'easy' ? 0.5 : 0.34;
+    const lockProb = cpuDifficulty === 'hard' ? 0.42 : cpuDifficulty === 'easy' ? 0.14 : 0.25;
+    const wrongClickProb = cpuDifficulty === 'hard' ? 0.02 : cpuDifficulty === 'easy' ? 0.22 : 0.09;
+
+    const tick = (now: number) => {
+      if (finishedRef.current) return;
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      const dt = rawDt * timeScaleRef.current;
+      elapsed += dt;
+      const rem = Math.max(0, 15.0 - elapsed);
+      timeLeftRef.current = rem;
+      setTimeLeft(rem);
+
+      if (isCpuControlled && rem > 0) {
+        scanTimer -= dt;
+        if (scanTimer <= 0) {
+          scanTimer = scanInterval;
+          if (cursorRef.current === targetCell) {
+            if (targetCell === gridRef.current.oddIdx || Math.random() < wrongClickProb) {
+              handlePickRef.current(cursorRef.current);
+            }
+            if (Math.random() < lockProb) {
+              targetCell = gridRef.current.oddIdx;
+            } else {
+              targetCell = Math.floor(Math.random() * 16);
+            }
+          } else {
+            // Move cursor visibly one step closer to targetCell
+            const curR = Math.floor(cursorRef.current / 4);
+            const curC = cursorRef.current % 4;
+            const tR = Math.floor(targetCell / 4);
+            const tC = targetCell % 4;
+            const nR = curR + Math.sign(tR - curR);
+            const nC = curC === tC ? curC : curC + Math.sign(tC - curC);
+            const nextIdx = nR * 4 + nC;
+            cursorRef.current = nextIdx;
+            setCursorIdx(nextIdx);
+          }
+        }
+      }
+
+      if (rem <= 0) {
+        finishedRef.current = true;
+        finishRef.current(scoreRef.current);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cpuDifficulty, isCpuControlled]);
+
+  useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (finishedRef.current) return;
       let next = cursorRef.current;
@@ -710,7 +1056,7 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       else if (e.code === 'ArrowUp') next = (next + 12) % 16;
       else if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        handlePick(cursorRef.current);
+        handlePickRef.current(cursorRef.current);
         return;
       } else return;
       e.preventDefault();
@@ -719,7 +1065,7 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isCpuControlled]);
 
   return (
     <div className="flex flex-col items-center gap-2.5 py-1 select-none">
@@ -732,7 +1078,8 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <MiniGame3DStage
         ariaLabel="3D漢字絵馬パネルステージ"
         skyHex={0xfef3c7}
-        className="h-72 w-full max-w-xl cursor-pointer"
+        timeScale={timeScale}
+        className={`h-72 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-pointer'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
           camera.position.set(0.45, -0.35, 6.45);
           camera.lookAt(0, 0, 0);
@@ -782,8 +1129,18 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
             });
           };
 
+          // Active Player 3D Character Pawn watching & pointing beside the Ema board
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const scoutPawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          scoutPawn.scale.setScalar(1.1);
+          scoutPawn.position.set(-3.35, -2.5, 0.55);
+          scoutPawn.rotation.y = 0.58;
+          scene.add(scoutPawn);
+
           return {
             onPointerMove: (ndcX, ndcY, cam) => {
+              if (isCpuControlled) return;
               pointer.set(ndcX, ndcY);
               raycaster.setFromCamera(pointer, cam);
               const hits = raycaster.intersectObjects(blocks, false);
@@ -796,15 +1153,25 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
               }
             },
             onPointerDown: (ndcX, ndcY, cam) => {
+              if (isCpuControlled) return;
               pointer.set(ndcX, ndcY);
               raycaster.setFromCamera(pointer, cam);
               const hits = raycaster.intersectObjects(blocks, false);
               if (hits.length > 0) {
                 const idx = hits[0].object.userData.index as number;
-                handlePick(idx);
+                handlePickRef.current(idx);
               }
             },
             onFrame: (dt, elapsed) => {
+              cheerRef.current = Math.max(0, cheerRef.current - dt * 3.5);
+              const col = cursorRef.current % 4;
+              scoutPawn.rotation.y = THREE.MathUtils.lerp(
+                scoutPawn.rotation.y,
+                0.3 + col * 0.2,
+                1 - Math.exp(-8 * dt),
+              );
+              scoutPawn.position.y = -2.5 + cheerRef.current * 0.55 + Math.abs(Math.sin(elapsed * 4)) * 0.06;
+
               const sig = gridRef.current.chars.join('');
               if (sig && (sig !== lastSignature || cursorRef.current !== lastCursor)) {
                 lastSignature = sig;
@@ -825,7 +1192,9 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
         }}
       />
       <p className="text-xs font-bold text-[#57605A]">
-        3D絵馬をクリック（または ↑↓←→ ＋ Space）で違う漢字を選ぼう！ (選択中: {grid.chars[cursorIdx] ?? ''})
+        {isCpuControlled
+          ? `AI (${player.name}) が絵馬を探索中… (注目中: ${grid.chars[cursorIdx] ?? ''})`
+          : `3D絵馬をクリック（または ↑↓←→ ＋ Space）で違う漢字を選ぼう！ (選択中: ${grid.chars[cursorIdx] ?? ''})`}
       </p>
     </div>
   );

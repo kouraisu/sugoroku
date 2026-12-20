@@ -17,15 +17,23 @@ import {
 import {
   createBeachParasolGroup,
   createEdoCastleKeepGroup,
+  createFestivalBlimpGroup,
   createFiveStoryPagodaGroup,
+  createGoalBeaconGroup,
+  createGrandStartArchGroup,
   createHarborPierGroup,
   createKoiPondGroup,
   createMachiyaHouseGroup,
+  createMtFujiGroup,
   createOnsenBathGroup,
+  createRainbowArchGroup,
+  createSeagullGroup,
   createShrineHallGroup,
   createSkyDome,
   createStoneLanternGroup,
+  createTropicalPeaksGroup,
   createTropicalPoolGroup,
+  createWaterfallGroup,
   createYaguraTowerGroup,
 } from '../three/landmarks';
 import {
@@ -427,6 +435,45 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     const sailboat2 = createSailboatGroup(0xfacc15);
     skyPropsGroup.add(sailboat1, sailboat2);
 
+    // Sweeping sunlit Wii Party U Rainbow Arch framing the sky behind the island
+    const rainbowArch = createRainbowArchGroup();
+    rainbowArch.position.set(0, -6.5, -62);
+    skyPropsGroup.add(rainbowArch);
+
+    // Giant Festival Blimp lazily cruising high above the island
+    const blimp = createFestivalBlimpGroup();
+    blimp.position.set(-28, 22, -32);
+    blimp.scale.setScalar(1.25);
+    skyPropsGroup.add(blimp);
+    const blimpPropPivot = blimp.userData.propPivot as THREE.Group | undefined;
+
+    // Flapping coastal seagulls soaring around the resort lagoon
+    const seagulls: {
+      group: THREE.Group;
+      radiusX: number;
+      radiusZ: number;
+      y: number;
+      speed: number;
+      phase: number;
+      leftWing?: THREE.Group;
+      rightWing?: THREE.Group;
+    }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const gull = createSeagullGroup();
+      gull.scale.setScalar(0.95 + (i % 3) * 0.16);
+      skyPropsGroup.add(gull);
+      seagulls.push({
+        group: gull,
+        radiusX: 34 + i * 5.2,
+        radiusZ: 22 + i * 3.8,
+        y: 11.5 + (i % 3) * 2.4,
+        speed: 0.24 + (i % 3) * 0.055,
+        phase: i * 1.25,
+        leftWing: gull.userData.leftWing,
+        rightWing: gull.userData.rightWing,
+      });
+    }
+
     // Distant scenic outer islets to give deep horizon scale
     const isletGeo = new THREE.CylinderGeometry(7.5, 11.0, 4.2, 14);
     const isletTopGeo = new THREE.CylinderGeometry(6.8, 7.6, 0.9, 14);
@@ -457,6 +504,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     let cachedTileMap = new Map<number, ReturnType<typeof tileToWorld>>();
     let animatedLandmarks: {
       starMesh?: THREE.Object3D;
+      goalBeacon?: THREE.Object3D;
       portalRings: THREE.Object3D[];
       floatingProps: { mesh: THREE.Object3D; baseY: number; phase: number }[];
       wheelPivot?: THREE.Group;
@@ -466,11 +514,13 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       floatRing?: THREE.Object3D;
       steamPuffs: { mesh: THREE.Mesh; baseX: number; baseZ: number; offset: number }[];
       koiList: { mesh: THREE.Mesh; radiusX: number; radiusZ: number; speed: number; phase: number }[];
+      waterfalls: { streaks: THREE.Mesh[]; splash?: THREE.Mesh; fallHeight: number }[];
     } = {
       portalRings: [],
       floatingProps: [],
       steamPuffs: [],
       koiList: [],
+      waterfalls: [],
     };
 
     const buildCourseGeometry = (activeCourse: BoardCourse) => {
@@ -491,7 +541,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       while (dynamicDisposables.length > 0) {
         dynamicDisposables.pop()?.dispose();
       }
-      animatedLandmarks = { portalRings: [], floatingProps: [], steamPuffs: [], koiList: [] };
+      animatedLandmarks = { portalRings: [], floatingProps: [], steamPuffs: [], koiList: [], waterfalls: [] };
 
       // Course-matched Sky Dome & Fog
       skyDomeHolder.add(createSkyDome(activeCourse.id));
@@ -507,6 +557,22 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
 
       // ----- Sculpted Multi-Tiered Terraces & Theme Landmarks -----
       if (isEdo) {
+        // Towering snow-capped Mt. Fuji rising majestically over the northern horizon!
+        const fuji = createMtFujiGroup();
+        fuji.position.set(16, -2.6, -118);
+        fuji.scale.setScalar(1.35);
+        courseGroup.add(fuji);
+
+        // Sparkling waterfall tumbling down the front face of the shrine cliff above the koi pond valley
+        const edoFall = createWaterfallGroup(1.73, 2.8);
+        edoFall.position.set(-12.0, 1.73, -10.12);
+        courseGroup.add(edoFall);
+        animatedLandmarks.waterfalls.push({
+          streaks: edoFall.userData.streaks ?? [],
+          splash: edoFall.userData.splash,
+          fallHeight: edoFall.userData.fallHeight ?? 1.73,
+        });
+
         // 1) Northern Stone-Walled Castle Ridge & Shrine Cliff Terrace (石垣台地)
         const stoneTerraceMat = new THREE.MeshStandardMaterial({
           map: stoneWallTex,
@@ -520,16 +586,27 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         });
         dynamicDisposables.push(stoneTerraceMat, ridgeGrassMat);
 
-        // North-west to center-east elevated terrace under tiles 27..46 & 53..58 (tiles sit at y=1.15)
-        const terraceBody = new THREE.Mesh(new THREE.BoxGeometry(64, 0.96, 13.5), stoneTerraceMat);
-        terraceBody.position.set(1.5, 0.48, -18.0);
+        // North-west to center-east elevated terrace strictly under tiles 27..38 & 44..46 (leaves tile 26 at z=-11.5 completely clear!)
+        const terraceBody = new THREE.Mesh(new THREE.BoxGeometry(71.5, 0.96, 9.2), stoneTerraceMat);
+        terraceBody.position.set(0.25, 0.48, -18.4);
         terraceBody.receiveShadow = true;
         courseGroup.add(terraceBody);
-        const terraceCap = new THREE.Mesh(new THREE.BoxGeometry(64.4, 0.14, 13.9), ridgeGrassMat);
-        terraceCap.position.set(1.5, 0.98, -18.0);
+        const terraceCap = new THREE.Mesh(new THREE.BoxGeometry(71.9, 0.14, 9.6), ridgeGrassMat);
+        terraceCap.position.set(0.25, 0.98, -18.4);
         terraceCap.receiveShadow = true;
         courseGroup.add(terraceCap);
         dynamicDisposables.push(terraceBody.geometry, terraceCap.geometry);
+
+        // Eastern shoulder terrace specifically supporting tile 39 (z=-13.0) while leaving tile 40 (z=-8.0) clear
+        const terraceEast = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.96, 4.6), stoneTerraceMat);
+        terraceEast.position.set(32.5, 0.48, -13.6);
+        terraceEast.receiveShadow = true;
+        courseGroup.add(terraceEast);
+        const terraceEastCap = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.14, 4.9), ridgeGrassMat);
+        terraceEastCap.position.set(32.5, 0.98, -13.6);
+        terraceEastCap.receiveShadow = true;
+        courseGroup.add(terraceEastCap);
+        dynamicDisposables.push(terraceEast.geometry, terraceEastCap.geometry);
 
         // Shrine Cliff upper shelf directly supporting tiles 53..58 (tiles sit at y=1.85)
         const shrineShelf = new THREE.Mesh(new THREE.BoxGeometry(34, 1.66, 4.6), stoneTerraceMat);
@@ -541,17 +618,24 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         courseGroup.add(shrineShelfCap);
         dynamicDisposables.push(shrineShelf.geometry, shrineShelfCap.geometry);
 
-        // Grand Goal Castle Summit pedestal under tile 59 (y=2.15) & Castle Keep
-        const castleMound = new THREE.Mesh(new THREE.BoxGeometry(15.5, 1.92, 12.5), stoneTerraceMat);
-        castleMound.position.set(27.5, 0.96, -17.5);
+        // Focused octagonal Goal Castle Summit pedestal strictly under tile 59 (y=2.15) so tiles 37/38/39/46 stay completely unobstructed
+        const castleMound = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.45, 2.0, 8), stoneTerraceMat);
+        castleMound.position.set(27.36, 1.0, -14.0);
         castleMound.receiveShadow = true;
         courseGroup.add(castleMound);
         dynamicDisposables.push(castleMound.geometry);
 
-        // Towering Edo Castle Keep (天守閣) behind the Goal tile!
+        // Rear cliff bastion supporting the Edo Castle Keep cleanly behind tiles 37 & 38
+        const castleBastion = new THREE.Mesh(new THREE.BoxGeometry(12.2, 3.2, 7.6), stoneTerraceMat);
+        castleBastion.position.set(29.8, -0.5, -26.0);
+        castleBastion.receiveShadow = true;
+        courseGroup.add(castleBastion);
+        dynamicDisposables.push(castleBastion.geometry);
+
+        // Towering Edo Castle Keep (天守閣) overlooking the northern cliff behind the Goal tile!
         const castleKeep = createEdoCastleKeepGroup(stoneWallTex, kawaraRoofTex);
-        castleKeep.position.set(27.5, 1.92, -21.2);
-        castleKeep.scale.setScalar(1.08);
+        castleKeep.position.set(29.8, 1.1, -26.2);
+        castleKeep.scale.setScalar(0.96);
         courseGroup.add(castleKeep);
 
         // Five-Story Pagoda (五重塔) anchoring the open west-south meadow vista
@@ -587,10 +671,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           animatedLandmarks.steamPuffs = onsen.userData.steamPuffs;
         }
 
-        // Shinto Shrine Hall (本殿) standing behind the northern Shrine Cliff route
+        // Shinto Shrine Hall (本殿) standing cleanly behind tile 32
         const shrine = createShrineHallGroup(kawaraRoofTex);
-        shrine.position.set(-3.5, 1.15, -23.6);
-        shrine.scale.setScalar(1.18);
+        shrine.position.set(-3.5, 1.05, -24.8);
+        shrine.scale.setScalar(1.08);
         courseGroup.add(shrine);
 
         // Edo Machiya Townhouses lining 海辺のにぎわい商店街 (south harbor!)
@@ -626,7 +710,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           [18.0, 1.05, -23.2, 1.15],
           [-19.5, 0, 7.8, 1.0],
           [-11.2, 0, 7.2, 1.05],
-          [34.5, 0, -9.0, 1.1],
+          [37.0, 0, -9.0, 1.1],
           [37.0, 0, 12.0, 1.0],
           [-39.0, 0, -3.5, 1.0],
         ];
@@ -718,6 +802,21 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         }
       } else {
         // ----- SHORT: おてがる縁日リゾート島 (Tropical Festival Resort Island) -----
+        // Distant lush twin tropical peaks framing the sparkling resort horizon
+        const peaks = createTropicalPeaksGroup();
+        peaks.position.set(-10, -2.4, -108);
+        peaks.scale.setScalar(1.25);
+        courseGroup.add(peaks);
+
+        // Sparkling waterfall tumbling off the front rim of the northern hill terrace
+        const shortFall = createWaterfallGroup(0.76, 3.0);
+        shortFall.position.set(5.5, 0.72, -8.55);
+        courseGroup.add(shortFall);
+        animatedLandmarks.waterfalls.push({
+          streaks: shortFall.userData.streaks ?? [],
+          splash: shortFall.userData.splash,
+          fallHeight: shortFall.userData.fallHeight ?? 0.76,
+        });
         const ridgeGrassMat = new THREE.MeshStandardMaterial({
           map: grassTex,
           color: 0xffffff,
@@ -729,10 +828,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         });
         dynamicDisposables.push(ridgeGrassMat, sandWallMat);
 
-        // Elevated sunny northern hill terrace under tiles 26..34
+        // Elevated sunny northern hill terrace under tiles 26..33 (leaves tile 15 at z=-7.0 completely clear!)
         const northHill = new THREE.Mesh(new THREE.CylinderGeometry(28.5, 31.0, 0.72, 32), ridgeGrassMat);
         northHill.position.set(6.0, 0.36, -18.5);
-        northHill.scale.set(1.22, 1, 0.42);
+        northHill.scale.set(1.22, 1, 0.32);
         northHill.receiveShadow = true;
         courseGroup.add(northHill);
         dynamicDisposables.push(northHill.geometry);
@@ -985,16 +1084,23 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           });
         }
 
-        // Senbon Torii gates lining the Shrine Cliff shortcut!
-        if (onShrineCliff && (tile.id === 53 || tile.id === 54 || tile.id === 56 || tile.id === 57)) {
-          const torii = createToriiWarpGroup();
-          if (torii.userData.portalRing) {
-            torii.userData.portalRing.visible = false;
+        // Senbon Torii gates placed between Shrine Cliff tiles so circular tile caps stay 100% readable
+        if (onShrineCliff && (tile.id === 53 || tile.id === 55 || tile.id === 57)) {
+          const nextPt = tileMap.get(tile.id + 1);
+          if (nextPt) {
+            const torii = createToriiWarpGroup();
+            if (torii.userData.portalRing) {
+              torii.userData.portalRing.visible = false;
+            }
+            torii.position.set(
+              (fromPt.x + nextPt.x) * 0.5,
+              (fromPt.y + nextPt.y) * 0.5,
+              (fromPt.z + nextPt.z) * 0.5,
+            );
+            torii.rotation.y = Math.PI / 2;
+            torii.scale.setScalar(1.05);
+            courseGroup.add(torii);
           }
-          torii.position.set(fromPt.x, fromPt.y, fromPt.z);
-          torii.rotation.y = Math.PI / 2;
-          torii.scale.setScalar(1.28);
-          courseGroup.add(torii);
         }
 
         tile.nextIds.forEach((nextId) => {
@@ -1167,16 +1273,41 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         dynamicDisposables.push(capTex, capMat);
 
         // Landmarks anchored cleanly beside special tiles
-        if (isGoal) {
+        if (tile.type === 'start') {
+          const startArch = createGrandStartArchGroup();
+          startArch.position.set(pos.x, pos.y - 0.14, pos.z - 2.35);
+          startArch.scale.setScalar(0.88);
+          courseGroup.add(startArch);
+        } else if (isGoal) {
           const pavilion = createGoalPavilionGroup(checkeredTex);
           pavilion.position.set(pos.x, pos.y, pos.z - 1.25);
           courseGroup.add(pavilion);
           animatedLandmarks.starMesh = pavilion.userData.starMesh;
+          const beacon = createGoalBeaconGroup();
+          beacon.position.set(pos.x, pos.y, pos.z);
+          courseGroup.add(beacon);
+          animatedLandmarks.goalBeacon = beacon;
         } else if (tile.type === 'shop') {
           const yatai = createShopYataiGroup(checkeredTex);
-          const sideOffset = tile.y > 50 ? 2.45 : -2.45;
-          yatai.position.set(pos.x, isEdo && tile.id >= 27 ? 1.15 : 0, pos.z + sideOffset);
-          yatai.rotation.y = tile.y > 50 ? Math.PI : 0;
+          // Place yatai behind (-Z) or beside (±X) the tile so its roof never hides the tile from the camera
+          let yx = pos.x;
+          let yz = pos.z - 2.65;
+          let yy = isEdo && tile.id >= 27 ? 1.05 : !isEdo && tile.id >= 26 ? 0.72 : 0;
+          let ry = 0;
+          if (tile.x >= 88) {
+            yx = pos.x + 2.65;
+            yz = pos.z - 0.8;
+            ry = -Math.PI / 2;
+          } else if (tile.x <= 12) {
+            yx = pos.x - 2.75;
+            yz = pos.z - 0.8;
+            ry = Math.PI / 2;
+          } else if (!isEdo && tile.id === 15) {
+            yy = 0.72;
+            yz = pos.z - 3.35;
+          }
+          yatai.position.set(yx, yy, yz);
+          yatai.rotation.y = ry;
           courseGroup.add(yatai);
         } else if (tile.type === 'warp') {
           const torii = createToriiWarpGroup();
@@ -1561,7 +1692,25 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
             spawnShockwave(ax, ay, az, 0xec4899, 3.8, 0.62);
             spawnBurst(ax, ay, az, 0xf472b6, 22, { secondary: 0xfacc15 });
             break;
+          case 'onsen':
+            spawnShockwave(ax, ay, az, 0x06b6d4, 4.4, 0.72);
+            spawnBurst(ax, ay + 0.4, az, 0xe0f2fe, 28, { secondary: 0x22d3ee, vyBase: 5.2, life: 1.0 });
+            break;
+          case 'shrine':
+            spawnShockwave(ax, ay, az, 0xdc2626, 4.2, 0.7);
+            spawnBurst(ax, ay + 0.5, az, 0xfef08a, 28, { secondary: 0xef4444, vyBase: 4.8, life: 0.95 });
+            shakeMag = Math.max(shakeMag, 0.25);
+            break;
+          case 'castle':
+            spawnShockwave(ax, ay, az, 0x7c3aed, 4.8, 0.78);
+            spawnBurst(ax, ay + 0.6, az, 0xfacc15, 32, { secondary: 0xa78bfa, vyBase: 5.8, life: 1.05 });
+            shakeMag = Math.max(shakeMag, 0.35);
+            break;
           case 'duel':
+            spawnShockwave(ax, ay, az, 0x7c3aed, 4.9, 0.75);
+            spawnBurst(ax, ay, az, 0xef4444, 32, { secondary: 0xfacc15, speedMax: 7.2 });
+            shakeMag = Math.max(shakeMag, 0.5);
+            break;
           case 'minigame':
             spawnShockwave(ax, ay, az, 0x2563eb, 4.6, 0.68);
             spawnBurst(ax, ay, az, 0xef4444, 30, { secondary: 0xfacc15, speedMax: 6.8 });
@@ -1696,6 +1845,48 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       const b2Angle = elapsed * 0.09 + 3.6;
       sailboat2.position.set(Math.cos(b2Angle) * 54, -2.32, Math.sin(b2Angle) * 38.0);
       sailboat2.rotation.y = -b2Angle;
+
+      // Cruise the giant Festival Blimp gracefully across the sky
+      const blimpAngle = elapsed * 0.07 + 1.1;
+      blimp.position.set(
+        Math.cos(blimpAngle) * 46,
+        21.5 + Math.sin(elapsed * 0.7) * 1.4,
+        Math.sin(blimpAngle) * 30 - 12,
+      );
+      blimp.rotation.y = -blimpAngle + Math.PI / 2;
+      if (blimpPropPivot) blimpPropPivot.rotation.x = elapsed * 18;
+
+      // Animate soaring flapping seagulls
+      seagulls.forEach((sg) => {
+        const ang = elapsed * sg.speed + sg.phase;
+        sg.group.position.set(
+          Math.cos(ang) * sg.radiusX,
+          sg.y + Math.sin(elapsed * 1.8 + sg.phase) * 0.85,
+          Math.sin(ang) * sg.radiusZ,
+        );
+        sg.group.rotation.y = -ang;
+        const flap = Math.sin(elapsed * 6.5 + sg.phase * 2) * 0.42;
+        if (sg.leftWing) sg.leftWing.rotation.z = flap;
+        if (sg.rightWing) sg.rightWing.rotation.z = -flap;
+      });
+
+      // Animate cascading waterfalls & churning splash rings
+      for (const wf of animatedLandmarks.waterfalls) {
+        wf.streaks.forEach((st, idx) => {
+          const cycle = (elapsed * 1.9 + idx * 0.27) % 1;
+          st.position.y = -cycle * wf.fallHeight * 0.85 - 0.15;
+        });
+        if (wf.splash) {
+          const sp = 0.94 + Math.sin(elapsed * 7) * 0.1;
+          wf.splash.scale.set(1.1 * sp, 0.58 * sp, 1);
+        }
+      }
+
+      if (animatedLandmarks.goalBeacon) {
+        animatedLandmarks.goalBeacon.rotation.y = elapsed * 0.5;
+        const pulse = 0.92 + Math.sin(elapsed * 2.5) * 0.1;
+        animatedLandmarks.goalBeacon.scale.set(pulse, 1, pulse);
+      }
 
       if (animatedLandmarks.starMesh) {
         animatedLandmarks.starMesh.rotation.y = elapsed * 1.4;

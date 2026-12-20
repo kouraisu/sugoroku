@@ -1,22 +1,35 @@
 import React from 'react';
-import { Award, Coins, Crown, Gamepad2, RotateCcw, ShoppingBag, Sparkles, Trophy, X } from 'lucide-react';
-import { CHARACTERS, ITEMS, MINIGAME_CATALOG } from '../game/boardData';
+import { Award, Bot, Coins, Crown, Gamepad2, RotateCcw, ShoppingBag, Sparkles, Star, Swords, Trophy, X } from 'lucide-react';
+import {
+  CHARACTERS,
+  CPU_DIFFICULTY_META,
+  CPU_DIFFICULTY_ORDER,
+  ITEMS,
+  MINIGAME_CATALOG,
+  WIN_RULE_META,
+} from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
+import { STAR_SHOP_PRICE } from '../game/rules';
 import {
   BoardTile,
+  CpuDifficulty,
+  DuelStake,
   EventOutcome,
   FinalRankingEntry,
   ItemId,
   MiniGameId,
   PlayerState,
+  WinRuleMode,
 } from '../game/types';
 
 export const PauseModal: React.FC<{
+  cpuDifficulty: CpuDifficulty;
+  onChangeCpuDifficulty: (diff: CpuDifficulty) => void;
   onResume: () => void;
   onRestart: () => void;
   onOpenArcade: () => void;
   onBackToTitle: () => void;
-}> = ({ onResume, onRestart, onOpenArcade, onBackToTitle }) => (
+}> = ({ cpuDifficulty, onChangeCpuDifficulty, onResume, onRestart, onOpenArcade, onBackToTitle }) => (
   <div
     role="dialog"
     aria-modal="true"
@@ -38,6 +51,35 @@ export const PauseModal: React.FC<{
       <p className="text-sm text-[#57605A]">
         現在の盤面は保持されています。操作を選んでください。
       </p>
+      <div className="rounded-xl border border-[#1F2421]/12 bg-white p-3 space-y-1.5">
+        <div className="flex items-center gap-1.5 text-xs font-black text-[#0284C7]">
+          <Bot className="h-3.5 w-3.5" />
+          <span>CPUの強さ（途中変更OK）</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {CPU_DIFFICULTY_ORDER.map((diff) => {
+            const active = cpuDifficulty === diff;
+            return (
+              <button
+                key={diff}
+                type="button"
+                onClick={() => onChangeCpuDifficulty(diff)}
+                className={`rounded-lg py-1.5 text-xs font-black transition-colors ${
+                  active
+                    ? diff === 'hard'
+                      ? 'bg-[#FF4757] text-white'
+                      : diff === 'easy'
+                        ? 'bg-[#10B981] text-white'
+                        : 'bg-[#0EA5E9] text-white'
+                    : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                {CPU_DIFFICULTY_META[diff].label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div className="flex flex-col gap-2.5">
         <button
           type="button"
@@ -116,10 +158,13 @@ export const BranchChoiceModal: React.FC<{
 
 export const ShopModal: React.FC<{
   player: PlayerState;
+  starSoldOut?: boolean;
   onBuy: (itemId: ItemId) => void;
+  onBuyStar: () => void;
   onClose: () => void;
-}> = ({ player, onBuy, onClose }) => {
+}> = ({ player, starSoldOut = false, onBuy, onBuyStar, onClose }) => {
   const itemList = Object.values(ITEMS);
+  const canBuyStar = !starSoldOut && player.coins >= STAR_SHOP_PRICE;
   return (
     <div
       role="dialog"
@@ -138,10 +183,58 @@ export const ShopModal: React.FC<{
             <span>所持: {player.coins} 枚</span>
           </div>
         </div>
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl border-2 px-3.5 py-2.5 ${
+            starSoldOut
+              ? 'border-[#CBD5E1] bg-[#F1F5F9]'
+              : 'border-[#D99B26] bg-[#FEF6E4]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Star
+              className={`h-5 w-5 shrink-0 ${
+                starSoldOut
+                  ? 'text-[#94A3B8] fill-[#CBD5E1]'
+                  : 'text-[#D99B26] fill-[#FACC15]'
+              }`}
+            />
+            <div className="min-w-0">
+              <div
+                className={`text-sm font-black ${
+                  starSoldOut ? 'text-[#64748B]' : 'text-[#8A5B06]'
+                }`}
+              >
+                お祭りスター (★+1){' '}
+                <span className="text-[11px] font-bold">· 1来店1個限定</span>
+              </div>
+              <div
+                className={`text-[11px] font-bold ${
+                  starSoldOut ? 'text-[#64748B]' : 'text-[#8A5B06]/85'
+                }`}
+              >
+                {starSoldOut
+                  ? '今回の来店分は交換済みです'
+                  : '道具枠を使わず1個まで交換OK！勝利の決め手に'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!canBuyStar}
+            onClick={onBuyStar}
+            className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-black font-num whitespace-nowrap ${
+              canBuyStar
+                ? 'bg-[#D99B26] text-white hover:bg-[#B47D12]'
+                : 'bg-[#E5DEC9] text-[#8B8578] cursor-not-allowed'
+            }`}
+          >
+            {starSoldOut ? '交換済み' : `${STAR_SHOP_PRICE}枚で交換`}
+          </button>
+        </div>
         <p className="text-xs text-[#57605A]">
-          最大3つまで道具を持てます（現在 {player.items.length}/3 個）。
+          道具は最大3つまで持てます（現在 {player.items.length}/3 個）。
         </p>
-        <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
           {itemList.map((item) => {
             const affordable = player.coins >= item.price && player.items.length < 3;
             return (
@@ -230,10 +323,12 @@ export const TileEventModal: React.FC<{
 
 export const VictoryModal: React.FC<{
   rankings: FinalRankingEntry[];
+  winRule: WinRuleMode;
   onPlayAgain: () => void;
   onBackToTitle: () => void;
-}> = ({ rankings, onPlayAgain, onBackToTitle }) => {
+}> = ({ rankings, winRule, onPlayAgain, onBackToTitle }) => {
   const winner = rankings[0];
+  const ruleMeta = WIN_RULE_META[winRule];
   return (
     <div
       role="dialog"
@@ -242,16 +337,25 @@ export const VictoryModal: React.FC<{
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
     >
       <div className="w-full max-w-xl rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-2xl space-y-5">
-        <div className="text-center space-y-1">
-          <div className="inline-flex items-center gap-1.5 text-sm font-bold text-[#B46218]">
+        <div className="text-center space-y-1.5">
+          <div className="inline-flex items-center gap-2">
+            <span className={`rounded-lg border px-2 py-0.5 text-[11px] font-black ${ruleMeta.badgeClass}`}>
+              ルール: {ruleMeta.label}
+            </span>
+          </div>
+          <div className="flex items-center justify-center gap-1.5 text-sm font-bold text-[#B46218]">
             <Crown className="h-5 w-5" />
-            <span>大祭典 総合優勝</span>
+            <span>大祭典 優勝発表</span>
           </div>
           <h2 className="font-display text-3xl font-black text-[#1F2421]">
             {winner.player.name} の勝利！
           </h2>
           <p className="text-xs text-[#57605A]">
-            ゴール報酬 (+1★/+50枚) ・ミニゲーム王 (+1★) ・コイン王 (+1★) 加算後の最終順位
+            {winRule === 'goal_race'
+              ? '一番にゴールへ到達したプレイヤーの完全勝利！'
+              : winRule === 'star_target'
+                ? 'いち早く★を3コ集めたプレイヤーが優勝！'
+                : '基本★ ＋ ゴール★1(+30枚) ＋ ミニゲーム王★1 ＋ コイン王★1 の合計順位'}
           </p>
         </div>
 
@@ -282,12 +386,30 @@ export const VictoryModal: React.FC<{
                     <div className="font-bold text-sm text-[#1F2421] truncate">
                       {entry.player.name}
                     </div>
-                    <div className="text-[11px] text-[#57605A] flex items-center gap-2 flex-wrap">
-                      {entry.goalBonusCoins > 0 && <span>ゴール賞</span>}
-                      {entry.isMinigameKing && <span>ミニゲーム王</span>}
-                      {entry.isCoinKing && <span>コイン王</span>}
-                      {!entry.goalBonusCoins && !entry.isMinigameKing && !entry.isCoinKing && (
-                        <span>ミニゲーム {entry.player.minigameWins}勝</span>
+                    <div className="text-[11px] text-[#57605A] flex items-center gap-1.5 flex-wrap font-num">
+                      {winRule === 'star_goal' && (
+                        <>
+                          <span>基本★{entry.baseStars}</span>
+                          {entry.goalBonusStars > 0 && (
+                            <span className="text-[#D9381E] font-bold">ゴール★+1</span>
+                          )}
+                          {entry.isMinigameKing && (
+                            <span className="text-[#1D4E89] font-bold">ミニ王★+1</span>
+                          )}
+                          {entry.isCoinKing && (
+                            <span className="text-[#B46218] font-bold">金王★+1</span>
+                          )}
+                        </>
+                      )}
+                      {winRule === 'goal_race' && (
+                        <span>
+                          {entry.player.finishedOrder === 1
+                            ? 'ゴール到達！'
+                            : `到達マス ${entry.player.tileId}`}
+                        </span>
+                      )}
+                      {winRule === 'star_target' && (
+                        <span>ミニゲーム {entry.player.minigameWins}勝 · マス {entry.player.tileId}</span>
                       )}
                     </div>
                   </div>
@@ -339,7 +461,7 @@ export const MiniGameCatalogModal: React.FC<{
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4E89]">
             <Award className="h-4 w-4" />
-            <span>全10種類収録 · いつでも練習プレイ可能</span>
+            <span>全16種類収録 · いつでも練習プレイ可能</span>
           </div>
           <h2 className="font-display text-2xl font-black text-[#1F2421]">ミニゲーム図鑑</h2>
         </div>
@@ -382,3 +504,143 @@ export const MiniGameCatalogModal: React.FC<{
     </div>
   </div>
 );
+
+export const DuelSetupModal: React.FC<{
+  challenger: PlayerState;
+  players: PlayerState[];
+  onStartDuel: (opponentId: number, stake: DuelStake) => void;
+}> = ({ challenger, players, onStartDuel }) => {
+  const rivals = players.filter((p) => p.id !== challenger.id);
+  const [selectedOpponentId, setSelectedOpponentId] = React.useState<number>(
+    rivals[0]?.id ?? challenger.id,
+  );
+  const [stake, setStake] = React.useState<DuelStake>('coins_20');
+
+  const opponent = rivals.find((r) => r.id === selectedOpponentId) ?? rivals[0];
+  const canStarDuel = Boolean(opponent && challenger.stars >= 1 && opponent.stars >= 1);
+
+  React.useEffect(() => {
+    if (stake === 'star_1' && !canStarDuel) {
+      setStake('coins_20');
+    }
+  }, [canStarDuel, stake]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="タイマン決闘バトル設定"
+      data-testid="duel-setup-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
+      <div className="w-full max-w-md rounded-2xl border-2 border-[#7C3AED] bg-[#FFFDF8] p-6 shadow-2xl space-y-5">
+        <div className="text-center space-y-1">
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#F5F3FF] border border-[#7C3AED]/30 px-2.5 py-0.5 text-xs font-black text-[#6D28D9]">
+            <Swords className="h-3.5 w-3.5" />
+            <span>タイマン決闘マス！</span>
+          </div>
+          <h2 className="font-display text-2xl font-black text-[#1F2421]">
+            {challenger.name} の決闘相手を選択
+          </h2>
+          <p className="text-xs text-[#57605A]">
+            ランダムに選ばれるミニゲームで1対1対決！勝者が賭け物を総取り！
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-black text-[#475569]">1. 挑戦する相手</div>
+          <div className="grid grid-cols-1 gap-2">
+            {rivals.map((r) => {
+              const active = r.id === opponent?.id;
+              const char = CHARACTERS[r.characterId];
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setSelectedOpponentId(r.id)}
+                  className={`flex items-center justify-between rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'border-[#7C3AED] bg-[#F5F3FF]'
+                      : 'border-[#E2E8F0] bg-white hover:border-[#C4B5FD]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={CHARACTER_AVATARS[r.characterId]}
+                      alt={r.name}
+                      referrerPolicy="no-referrer"
+                      className="h-9 w-9 rounded-full object-cover border-2 shrink-0"
+                      style={{ borderColor: char.color }}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-[#1F2421] truncate">
+                        {r.name}{' '}
+                        <span className="text-[11px] font-bold text-[#64748B]">
+                          {r.isCpu ? 'CPU' : '人間'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold font-num text-[#57605A]">
+                        ★{r.stars} · {r.coins}枚
+                      </div>
+                    </div>
+                  </div>
+                  {active && (
+                    <span className="text-xs font-black text-[#6D28D9] shrink-0">選択中</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-black text-[#475569]">2. 賭け物を選択</div>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'coins_20', label: '20コイン', sub: '定番勝負', disabled: false },
+                { id: 'coins_30', label: '30コイン', sub: '大勝負', disabled: false },
+                {
+                  id: 'star_1',
+                  label: 'スター ★1',
+                  sub: canStarDuel ? '一発逆転!' : '双方★1必要',
+                  disabled: !canStarDuel,
+                },
+              ] as const
+            ).map((opt) => {
+              const active = stake === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={opt.disabled}
+                  onClick={() => setStake(opt.id)}
+                  className={`rounded-xl border-2 px-2 py-2.5 text-center transition-colors ${
+                    active
+                      ? 'border-[#D99B26] bg-[#FEF6E4] text-[#8A5B06]'
+                      : 'border-[#E2E8F0] bg-white text-[#1F2421] hover:border-[#FCD34D]'
+                  } disabled:opacity-45 disabled:cursor-not-allowed`}
+                >
+                  <div className="text-xs font-black">{opt.label}</div>
+                  <div className="text-[10px] font-bold text-[#64748B] mt-0.5">{opt.sub}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-testid="duel-start-btn"
+          disabled={!opponent}
+          onClick={() => opponent && onStartDuel(opponent.id, stake)}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#7C3AED] py-3.5 font-display text-base font-black text-white shadow hover:bg-[#6D28D9] cursor-pointer"
+        >
+          <Swords className="h-5 w-5" />
+          <span>タイマン決闘を開始！</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+

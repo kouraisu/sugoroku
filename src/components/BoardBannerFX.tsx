@@ -10,6 +10,9 @@ export type BoardFxKind =
   | 'event'
   | 'shop'
   | 'duel'
+  | 'onsen'
+  | 'shrine'
+  | 'castle'
   | 'minigame'
   | 'goal'
   | 'shield';
@@ -92,11 +95,32 @@ const KIND_THEME: Record<
     valueColor: 'text-[#C2410C]',
   },
   duel: {
-    border: 'border-[#E11D48]',
-    bg: 'bg-[#FFF1F2]/95',
-    badgeBg: 'bg-[#E11D48]',
+    border: 'border-[#7C3AED]',
+    bg: 'bg-[#F5F3FF]/95',
+    badgeBg: 'bg-[#7C3AED]',
     badgeText: 'text-white',
-    valueColor: 'text-[#BE123C]',
+    valueColor: 'text-[#6D28D9]',
+  },
+  onsen: {
+    border: 'border-[#0891B2]',
+    bg: 'bg-[#ECFEFF]/95',
+    badgeBg: 'bg-[#0891B2]',
+    badgeText: 'text-white',
+    valueColor: 'text-[#0E7490]',
+  },
+  shrine: {
+    border: 'border-[#B91C1C]',
+    bg: 'bg-[#FEF2F2]/95',
+    badgeBg: 'bg-[#B91C1C]',
+    badgeText: 'text-white',
+    valueColor: 'text-[#991B1B]',
+  },
+  castle: {
+    border: 'border-[#6D28D9]',
+    bg: 'bg-[#F5F3FF]/95',
+    badgeBg: 'bg-[#6D28D9]',
+    badgeText: 'text-white',
+    valueColor: 'text-[#5B21B6]',
   },
   minigame: {
     border: 'border-[#2563EB]',

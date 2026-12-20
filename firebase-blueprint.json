@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Online sugoroku party room synchronized across friends via a 6-character room code.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "6-character uppercase room code."
+        },
+        "hostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room host."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Display nickname of the host (no PII)."
+        },
+        "courseId": {
+          "type": "string",
+          "enum": ["short", "standard"],
+          "description": "Selected board course."
+        },
+        "winRule": {
+          "type": "string",
+          "enum": ["star_goal", "goal_race", "star_target"],
+          "description": "Victory rule mode."
+        },
+        "cpuDifficulty": {
+          "type": "string",
+          "enum": ["easy", "normal", "hard"],
+          "description": "CPU difficulty for AI seats."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"],
+          "description": "Room lifecycle state."
+        },
+        "memberCount": {
+          "type": "number",
+          "description": "Current number of joined human members (1 to 4)."
+        },
+        "turnNumber": {
+          "type": "number",
+          "description": "Current turn counter (>= 1)."
+        },
+        "currentPlayerIndex": {
+          "type": "number",
+          "description": "Index of active seat (0 to 3)."
+        },
+        "activeUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the active human player, or empty string for CPU turns."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["ready", "rolling", "moving", "branch_choice", "tile_event", "shop", "minigame_intro", "minigame_play", "minigame_result", "duel_select"],
+          "description": "Current turn phase."
+        },
+        "diceValues": {
+          "type": "array",
+          "description": "Latest rolled dice values (bounded up to 4)."
+        },
+        "diceBonus": {
+          "type": "number",
+          "description": "Latest dice bonus value."
+        },
+        "statusMessage": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Latest Japanese status ticker text."
+        },
+        "players": {
+          "type": "array",
+          "description": "Bounded list of up to 4 seat states."
+        },
+        "pendingMiniGame": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Active synchronized mini-game ID or empty string."
+        },
+        "pendingRoundKey": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Unique round token for mini-game score submissions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "roomId",
+        "hostId",
+        "hostName",
+        "courseId",
+        "winRule",
+        "cpuDifficulty",
+        "status",
+        "memberCount",
+        "turnNumber",
+        "currentPlayerIndex",
+        "activeUid",
+        "phase",
+        "diceValues",
+        "diceBonus",
+        "statusMessage",
+        "players",
+        "pendingMiniGame",
+        "pendingRoundKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Human participant occupying one seat inside a room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Member Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Public in-game nickname (no email or PII)."
+        },
+        "characterId": {
+          "type": "string",
+          "enum": ["kitsune", "tanuki", "kappa", "maneki"],
+          "description": "Chosen character avatar."
+        },
+        "seatIndex": {
+          "type": "number",
+          "description": "Assigned seat slot (0 to 3)."
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "Whether the player is ready to start."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server join timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "characterId", "seatIndex", "ready", "joinedAt"]
+    },
+    "MiniGameScore": {
+      "title": "MiniGameScore",
+      "description": "Single player score submission for a synchronized mini-game round.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Submitting player UID."
+        },
+        "seatIndex": {
+          "type": "number",
+          "description": "Player seat index (0 to 3)."
+        },
+        "roundKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Round key matching room.pendingRoundKey."
+        },
+        "miniGameId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Mini-game identifier."
+        },
+        "score": {
+          "type": "number",
+          "description": "Recorded mini-game score (0 to 2000)."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server submission timestamp."
+        }
+      },
+      "required": ["uid", "seatIndex", "roundKey", "miniGameId", "score", "submittedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Online game rooms indexed by 6-character uppercase room code."
+    },
+    "/rooms/{roomId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Human participants in the room (Master Gate source of truth)."
+    },
+    "/rooms/{roomId}/scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/MiniGameScore" },
+      "description": "Per-player mini-game score submissions for the active round."
+    }
+  }
+}

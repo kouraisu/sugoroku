@@ -9,7 +9,8 @@ export type TurnPhase =
   | 'shop'
   | 'minigame_intro'
   | 'minigame_play'
-  | 'minigame_result';
+  | 'minigame_result'
+  | 'duel_select';
 
 export type CharacterId = 'kitsune' | 'tanuki' | 'kappa' | 'maneki';
 
@@ -23,6 +24,9 @@ export type TileType =
   | 'shop'
   | 'warp'
   | 'duel'
+  | 'onsen'
+  | 'shrine'
+  | 'castle'
   | 'goal';
 
 export type ItemId =
@@ -42,9 +46,28 @@ export type MiniGameId =
   | 'chohan_dice'
   | 'kanji_hunt'
   | 'taiko_rhythm'
-  | 'balloon_pump';
+  | 'balloon_pump'
+  | 'torokko_luck'
+  | 'ball_dodge'
+  | 'festival_shoot'
+  | 'rope_jump'
+  | 'goldfish_scoop'
+  | 'whack_tanuki';
+
+export type DuelStake = 'coins_20' | 'coins_30' | 'star_1';
+
+export interface DuelConfig {
+  challengerId: number;
+  opponentId: number;
+  stake: DuelStake;
+  miniGameId: MiniGameId;
+}
 
 export type BoardCourseId = 'short' | 'standard';
+
+export type WinRuleMode = 'star_goal' | 'goal_race' | 'star_target';
+
+export type CpuDifficulty = 'easy' | 'normal' | 'hard';
 
 export interface CharacterMeta {
   id: CharacterId;
@@ -137,11 +160,15 @@ export interface MiniGameParticipantResult {
 export interface FinalRankingEntry {
   player: PlayerState;
   rank: number;
+  baseStars: number;
+  goalBonusStars: number;
+  bonusStars: number;
   goalBonusCoins: number;
   isMinigameKing: boolean;
   isCoinKing: boolean;
   totalStars: number;
   totalScore: number;
+  winRule?: WinRuleMode;
 }
 
 export interface PersistedStats {

@@ -9,7 +9,7 @@ import {
   getBalloonFinalScores,
 } from '../../game/rules';
 import { sound } from '../../game/sound';
-import { PlayerState } from '../../game/types';
+import { CpuDifficulty, PlayerState } from '../../game/types';
 import { getDiceEulerForValue } from '../../three/boardLayout';
 import { createCharacterPawnGroup, createDiceAssembly } from '../../three/models';
 import { createContactShadowTexture, createDiceMaterials } from '../../three/textures';
@@ -17,19 +17,37 @@ import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage } from './MiniGame3DStage';
 
 /* 8. ハイ＆ロー！丁半ダイス (3D) */
-export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [round, setRound] = useState(1);
   const [score, setScore] = useState(0);
   const [dice, setDice] = useState<[number, number] | null>(null);
-  const [resultMsg, setResultMsg] = useState('2個のサイコロの合計を予想しよう！');
+  const [cpuChoice, setCpuChoice] = useState<'low' | 'seven' | 'high' | null>(null);
+  const [resultMsg, setResultMsg] = useState(
+    isCpuControlled ? `${player.name} が予想中…` : '2個のサイコロの合計を予想しよう！',
+  );
   const scoreRef = useRef(0);
+  const roundRef = useRef(1);
   const lockedRef = useRef(false);
   const diceRef = useRef<[number, number] | null>(null);
+  const outcomeRef = useRef<'none' | 'win' | 'lose'>('none');
+  const timeScaleRef = useRef(timeScale);
+  timeScaleRef.current = timeScale;
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
+  const phaseTimerRef = useRef(0);
   diceRef.current = dice;
 
+  const betRef = useRef<(choice: 'low' | 'seven' | 'high') => void>(() => {});
   const bet = (choice: 'low' | 'seven' | 'high') => {
     if (lockedRef.current) return;
     lockedRef.current = true;
+    if (isCpuControlled) setCpuChoice(choice);
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
     const sum = d1 + d2;
@@ -50,25 +68,69 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
     if (won) {
       sound.playSuccess();
+      outcomeRef.current = 'win';
       scoreRef.current += pts;
       setScore(scoreRef.current);
       setResultMsg(`出目 ${d1}+${d2}=${sum}！的中 +${pts}点！`);
     } else {
       sound.playFail();
+      outcomeRef.current = 'lose';
       setResultMsg(`出目 ${d1}+${d2}=${sum}…残念ハズレ！`);
     }
-
-    setTimeout(() => {
-      if (round >= 3) {
-        onFinish(scoreRef.current);
-      } else {
-        setRound(round + 1);
-        setDice(null);
-        setResultMsg('次の出目を予想しよう！');
-        lockedRef.current = false;
-      }
-    }, 1150);
+    phaseTimerRef.current = 0;
   };
+  betRef.current = bet;
+
+  useEffect(() => {
+    let lastNow = performance.now();
+    let raf = 0;
+    let finished = false;
+    phaseTimerRef.current = 0;
+
+    const tick = (now: number) => {
+      if (finished) return;
+      const rawDt = Math.min(Math.max((now - lastNow) / 1000, 0.001), 0.05);
+      lastNow = now;
+      const dt = rawDt * timeScaleRef.current;
+
+      if (!lockedRef.current && isCpuControlled) {
+        phaseTimerRef.current += dt;
+        if (phaseTimerRef.current >= 0.85) {
+          const r = Math.random();
+          let pick: 'low' | 'seven' | 'high';
+          if (cpuDifficulty === 'hard') {
+            pick = r < 0.46 ? 'low' : r < 0.92 ? 'high' : 'seven';
+          } else if (cpuDifficulty === 'easy') {
+            pick = r < 0.34 ? 'low' : r < 0.68 ? 'high' : 'seven';
+          } else {
+            pick = r < 0.41 ? 'low' : r < 0.82 ? 'high' : 'seven';
+          }
+          betRef.current(pick);
+        }
+      } else if (lockedRef.current) {
+        phaseTimerRef.current += dt;
+        if (phaseTimerRef.current >= 1.15) {
+          if (roundRef.current >= 3) {
+            finished = true;
+            finishRef.current(scoreRef.current);
+            return;
+          }
+          roundRef.current += 1;
+          setRound(roundRef.current);
+          setDice(null);
+          setCpuChoice(null);
+          outcomeRef.current = 'none';
+          setResultMsg(isCpuControlled ? `${player.name} が次の出目を予想中…` : '次の出目を予想しよう！');
+          lockedRef.current = false;
+          phaseTimerRef.current = 0;
+        }
+      }
+
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cpuDifficulty, isCpuControlled, player.name]);
 
   return (
     <div className="flex flex-col items-center gap-3 py-1 select-none">
@@ -81,6 +143,7 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <MiniGame3DStage
         ariaLabel="3D丁半ダイスアリーナ"
         skyHex={0x064e3b}
+        timeScale={timeScale}
         className="h-52 sm:h-56 w-full max-w-xl"
         onSetup={({ scene, camera, maxAniso, track }) => {
           camera.position.set(0, 4.2, 5.2);
@@ -125,6 +188,16 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           cup.position.set(0, 1.0, 0);
           scene.add(cup);
 
+          // Active Player 3D Character Pawn reacting beside the dice table
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const pawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          pawn.scale.setScalar(1.25);
+          pawn.position.set(-2.55, 0, 0.85);
+          pawn.rotation.y = 0.55;
+          scene.add(pawn);
+          const pawnBody = pawn.getObjectByName('bodyGroup') ?? pawn;
+
           const targetQuat = new THREE.Quaternion();
           const targetEuler = new THREE.Euler();
 
@@ -133,6 +206,18 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
               const rolled = diceRef.current;
               const cupTargetY = rolled ? 4.2 : 1.0;
               cup.position.y = THREE.MathUtils.lerp(cup.position.y, cupTargetY, 1 - Math.exp(-10 * dt));
+
+              if (outcomeRef.current === 'win') {
+                pawn.position.y = Math.abs(Math.sin(elapsed * 11)) * 0.5;
+                pawnBody.rotation.z = Math.sin(elapsed * 14) * 0.14;
+              } else if (outcomeRef.current === 'lose') {
+                pawn.position.y = 0;
+                pawnBody.rotation.z = THREE.MathUtils.lerp(pawnBody.rotation.z, -0.35, 1 - Math.exp(-10 * dt));
+              } else {
+                pawn.position.y = Math.abs(Math.sin(elapsed * 5.2)) * 0.1;
+                pawnBody.rotation.z = THREE.MathUtils.lerp(pawnBody.rotation.z, 0, 1 - Math.exp(-10 * dt));
+              }
+
               if (!rolled) {
                 cup.position.x = Math.sin(elapsed * 22) * 0.16;
                 cup.rotation.z = Math.sin(elapsed * 18) * 0.12;
@@ -162,24 +247,33 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <div className="grid grid-cols-3 gap-2.5 w-full max-w-md">
         <button
           type="button"
+          disabled={isCpuControlled}
           onClick={() => bet('low')}
-          className="rounded-xl border-2 border-[#1D4E89] bg-[#EBF2FA] py-2.5 text-center font-bold text-[#163B68] hover:bg-[#DCE9F7]"
+          className={`rounded-xl border-2 border-[#1D4E89] bg-[#EBF2FA] py-2.5 text-center font-bold text-[#163B68] hover:bg-[#DCE9F7] transition-transform ${
+            cpuChoice === 'low' ? 'scale-95 ring-4 ring-[#FACC15]' : ''
+          }`}
         >
           <div className="text-base font-black">ロー (2〜6)</div>
           <div className="text-xs">+25点</div>
         </button>
         <button
           type="button"
+          disabled={isCpuControlled}
           onClick={() => bet('seven')}
-          className="rounded-xl border-2 border-[#D99B26] bg-[#FEF6E4] py-2.5 text-center font-bold text-[#8A5B06] hover:bg-[#FDEBC2]"
+          className={`rounded-xl border-2 border-[#D99B26] bg-[#FEF6E4] py-2.5 text-center font-bold text-[#8A5B06] hover:bg-[#FDEBC2] transition-transform ${
+            cpuChoice === 'seven' ? 'scale-95 ring-4 ring-[#FACC15]' : ''
+          }`}
         >
           <div className="text-base font-black">ピタリ 7</div>
           <div className="text-xs">+55点</div>
         </button>
         <button
           type="button"
+          disabled={isCpuControlled}
           onClick={() => bet('high')}
-          className="rounded-xl border-2 border-[#D9381E] bg-[#FEF2EE] py-2.5 text-center font-bold text-[#A5230F] hover:bg-[#FCE0D6]"
+          className={`rounded-xl border-2 border-[#D9381E] bg-[#FEF2EE] py-2.5 text-center font-bold text-[#A5230F] hover:bg-[#FCE0D6] transition-transform ${
+            cpuChoice === 'high' ? 'scale-95 ring-4 ring-[#FACC15]' : ''
+          }`}
         >
           <div className="text-base font-black">ハイ (8〜12)</div>
           <div className="text-xs">+25点</div>
@@ -189,76 +283,106 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
   );
 };
 
-/* 9. リズムで祭り太鼓！ (3D) */
+/* 9. リズムで祭り太鼓！ (3D・難度強化) */
 interface TaikoNote3D {
   kind: 'don' | 'ka';
-  x: number; // +5.0 -> -5.0 (hit zone at -2.4)
+  x: number; // +5.2 -> -4.2 (hit zone at -2.4)
   hit: boolean;
   mesh: THREE.Group;
 }
 
-export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
+const TAIKO_DURATION = 14.0;
+const TAIKO_HIT_WINDOW = 0.72;
+const TAIKO_GOOD_WINDOW = 0.28;
+
+export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
+  onFinish,
+  player,
+  isCpuControlled = false,
+  cpuDifficulty = 'normal',
+  timeScale = 1,
+}) => {
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(12.0);
-  const [judge, setJudge] = useState('流れてくる音符に合わせて叩こう！');
+  const [timeLeft, setTimeLeft] = useState(TAIKO_DURATION);
+  const [fastMode, setFastMode] = useState(false);
+  const [cpuHitKind, setCpuHitKind] = useState<'don' | 'ka' | null>(null);
+  const [judge, setJudge] = useState(
+    isCpuControlled ? `${player.name} が演奏中…` : '高速音符を正確に叩こう！(空振り-4点)',
+  );
 
   const notesRef = useRef<TaikoNote3D[]>([]);
   const scoreRef = useRef(0);
   const comboRef = useRef(0);
   const finishedRef = useRef(false);
   const bachiHitRef = useRef<{ don: number; ka: number }>({ don: 0, ka: 0 });
+  const finishRef = useRef(onFinish);
+  finishRef.current = onFinish;
+  const hitDrumRef = useRef<(kind: 'don' | 'ka') => void>(() => {});
 
   const hitDrum = (kind: 'don' | 'ka') => {
     if (finishedRef.current) return;
     sound.playDrum(kind);
     bachiHitRef.current[kind] = 1.0;
+    if (isCpuControlled) {
+      setCpuHitKind(kind);
+      window.setTimeout(() => setCpuHitKind(null), 100);
+    }
 
     const target = notesRef.current.find(
-      (n) => !n.hit && n.kind === kind && Math.abs(n.x - -2.4) <= 1.05,
+      (n) => !n.hit && n.kind === kind && Math.abs(n.x - -2.4) <= TAIKO_HIT_WINDOW,
     );
     if (target) {
       target.hit = true;
       const diff = Math.abs(target.x - -2.4);
       comboRef.current += 1;
       setCombo(comboRef.current);
-      const pts = diff <= 0.45 ? 18 : 10;
+      const pts = diff <= TAIKO_GOOD_WINDOW ? 20 : 10;
       scoreRef.current += pts;
       setScore(scoreRef.current);
-      setJudge(diff <= 0.45 ? `良！ +${pts} (${comboRef.current}連)` : `可 +${pts}`);
+      setJudge(diff <= TAIKO_GOOD_WINDOW ? `良！ +${pts} (${comboRef.current}連)` : `可 +${pts}`);
     } else {
       comboRef.current = 0;
       setCombo(0);
-      setJudge('空振り！');
+      scoreRef.current = Math.max(0, scoreRef.current - 4);
+      setScore(scoreRef.current);
+      sound.playMinus();
+      setJudge('空振り / 逆色！ -4');
     }
   };
+  hitDrumRef.current = hitDrum;
 
   useEffect(() => {
+    if (isCpuControlled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === 'KeyF' || e.code === 'ArrowLeft') {
         e.preventDefault();
-        hitDrum('don');
+        hitDrumRef.current('don');
       } else if (e.code === 'KeyJ' || e.code === 'ArrowRight') {
         e.preventDefault();
-        hitDrum('ka');
+        hitDrumRef.current('ka');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isCpuControlled]);
 
   return (
     <div className="flex flex-col items-center gap-3 py-1 select-none">
-      <div className="flex items-center justify-between w-full max-w-xl text-sm font-bold px-1">
-        <span>残り: <span className="font-num text-[#D9381E]">{timeLeft.toFixed(1)}s</span></span>
-        <span className="text-[#1F2421]">{combo > 1 ? `${combo} コンボ` : judge}</span>
-        <span>得点: <span className="font-num text-xl">{score}</span></span>
+      <div className="flex items-center justify-between w-full max-w-xl text-sm font-bold px-1 gap-2">
+        <span className="shrink-0">
+          残り: <span className="font-num text-[#D9381E]">{timeLeft.toFixed(1)}s</span>
+          {fastMode && <span className="ml-1.5 text-[11px] font-black text-[#EA580C]">加速中!</span>}
+        </span>
+        <span className="text-[#1F2421] truncate">{combo > 1 ? `${combo} コンボ · ${judge}` : judge}</span>
+        <span className="shrink-0">得点: <span className="font-num text-xl">{score}</span></span>
       </div>
 
       <MiniGame3DStage
         ariaLabel="3D祭り太鼓ステージ"
         skyHex={0x1e293b}
+        timeScale={timeScale}
         className="h-52 sm:h-56 w-full max-w-xl"
         onSetup={({ scene, camera, track }) => {
           camera.position.set(0, 3.8, 7.2);
@@ -275,10 +399,10 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
             new THREE.MeshStandardMaterial({
               color: 0xfacc15,
               emissive: 0xf59e0b,
-              emissiveIntensity: 0.65,
+              emissiveIntensity: 0.72,
             }),
           );
-          const hitRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.62, 0.08, 10, 24)), ringMat);
+          const hitRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.56, 0.08, 10, 24)), ringMat);
           hitRing.rotation.x = Math.PI / 2;
           hitRing.position.set(-2.4, 0.35, 0);
           scene.add(hitRing);
@@ -316,49 +440,94 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
           const donMat = track(new THREE.MeshStandardMaterial({ color: 0xd9381e, roughness: 0.3 }));
           const kaMat = track(new THREE.MeshStandardMaterial({ color: 0x1d4e89, roughness: 0.3 }));
           const rimWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }));
-          const orbGeo = track(new THREE.SphereGeometry(0.42, 16, 14));
-          const orbRimGeo = track(new THREE.TorusGeometry(0.46, 0.06, 8, 20));
+          const orbGeo = track(new THREE.SphereGeometry(0.4, 16, 14));
+          const orbRimGeo = track(new THREE.TorusGeometry(0.44, 0.06, 8, 20));
 
-          let spawnAccum = 0.4;
+          // Active Player 3D Character Pawn drumming behind the Taiko!
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const drummer = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          drummer.scale.setScalar(1.3);
+          drummer.position.set(-2.4, 0, -2.8);
+          scene.add(drummer);
+          const drummerBody = drummer.getObjectByName('bodyGroup') ?? drummer;
+
+          let spawnAccum = 0.25;
           let gameTime = 0;
+          let lastKind: 'don' | 'ka' = 'don';
+          let fastTriggered = false;
 
-          const spawnNote = () => {
-            const kind: 'don' | 'ka' = Math.random() < 0.55 ? 'don' : 'ka';
+          const spawnNote = (forcedKind?: 'don' | 'ka', offsetX = 0) => {
+            const kind: 'don' | 'ka' =
+              forcedKind ?? (Math.random() < 0.6 ? (lastKind === 'don' ? 'ka' : 'don') : Math.random() < 0.5 ? 'don' : 'ka');
+            lastKind = kind;
             const g = new THREE.Group();
             const orb = new THREE.Mesh(orbGeo, kind === 'don' ? donMat : kaMat);
             const rim = new THREE.Mesh(orbRimGeo, rimWhiteMat);
             rim.rotation.x = Math.PI / 2;
             g.add(orb, rim);
-            g.position.set(5.2, 0.72, 0);
+            g.position.set(5.2 + offsetX, 0.72, 0);
             scene.add(g);
-            notesRef.current.push({ kind, x: 5.2, hit: false, mesh: g });
+            notesRef.current.push({ kind, x: 5.2 + offsetX, hit: false, mesh: g });
           };
+
+          const attemptedNotes = new WeakSet<TaikoNote3D>();
+          const missProb = cpuDifficulty === 'hard' ? 0.1 : cpuDifficulty === 'easy' ? 0.45 : 0.24;
+          const perfectWindow = cpuDifficulty === 'hard' ? 0.2 : cpuDifficulty === 'easy' ? 0.62 : 0.42;
 
           return {
             onFrame: (dt, elapsed) => {
               gameTime += dt;
-              const rem = Math.max(0, 12.0 - gameTime);
+              const progress = Math.min(1, gameTime / TAIKO_DURATION);
+              const rem = Math.max(0, TAIKO_DURATION - gameTime);
               setTimeLeft(rem);
+              if (!fastTriggered && gameTime >= TAIKO_DURATION * 0.5) {
+                fastTriggered = true;
+                setFastMode(true);
+              }
 
-              bachiHitRef.current.don = Math.max(0, bachiHitRef.current.don - dt * 8);
-              bachiHitRef.current.ka = Math.max(0, bachiHitRef.current.ka - dt * 8);
+              const noteSpeed = 5.6 + progress * 2.6;
+              const spawnInterval = Math.max(0.31, 0.56 - progress * 0.25);
+
+              bachiHitRef.current.don = Math.max(0, bachiHitRef.current.don - dt * 9);
+              bachiHitRef.current.ka = Math.max(0, bachiHitRef.current.ka - dt * 9);
+              const hitPulse = Math.max(bachiHitRef.current.don, bachiHitRef.current.ka);
               bachiL.rotation.x = 0.65 + Math.sin(bachiHitRef.current.don * Math.PI) * 0.75;
               bachiR.rotation.x = 0.65 + Math.sin(bachiHitRef.current.ka * Math.PI) * 0.75;
-              drumSkin.scale.setScalar(
-                1 + Math.max(bachiHitRef.current.don, bachiHitRef.current.ka) * 0.08,
-              );
+              drumSkin.scale.setScalar(1 + hitPulse * 0.08);
+              drummer.position.y = hitPulse * 0.28 + Math.abs(Math.sin(elapsed * 5.8)) * 0.08;
+              drummerBody.rotation.z =
+                (bachiHitRef.current.don - bachiHitRef.current.ka) * 0.22 + Math.sin(elapsed * 4.2) * 0.05;
 
               spawnAccum += dt;
-              if (spawnAccum >= 0.7 && rem > 1.1) {
+              if (spawnAccum >= spawnInterval && rem > 1.05) {
                 spawnAccum = 0;
-                spawnNote();
+                if (progress > 0.45 && Math.random() < 0.28) {
+                  const first: 'don' | 'ka' = Math.random() < 0.5 ? 'don' : 'ka';
+                  spawnNote(first, 0);
+                  spawnNote(first === 'don' ? 'ka' : 'don', 1.45);
+                  spawnAccum = -0.18;
+                } else {
+                  spawnNote();
+                }
               }
 
               for (let i = notesRef.current.length - 1; i >= 0; i--) {
                 const n = notesRef.current[i];
-                n.x -= 4.2 * dt;
+                n.x -= noteSpeed * dt;
                 n.mesh.position.x = n.x;
-                n.mesh.position.y = 0.72 + Math.abs(Math.sin(elapsed * 6 + i)) * 0.1;
+                n.mesh.position.y = 0.72 + Math.abs(Math.sin(elapsed * 7 + i)) * 0.1;
+
+                // Real AI watches each note approach the tighter hit zone at x = -2.4
+                if (isCpuControlled && !n.hit && !attemptedNotes.has(n) && n.x <= -2.4 + perfectWindow) {
+                  attemptedNotes.add(n);
+                  if (Math.random() >= missProb) {
+                    const wrongChance = cpuDifficulty === 'easy' ? 0.24 : cpuDifficulty === 'normal' ? 0.08 : 0;
+                    const pickKind = Math.random() < wrongChance ? (n.kind === 'don' ? 'ka' : 'don') : n.kind;
+                    hitDrumRef.current(pickKind);
+                  }
+                }
+
                 if (n.hit || n.x < -4.2) {
                   if (!n.hit) {
                     comboRef.current = 0;
@@ -372,7 +541,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 
               if (rem <= 0 && !finishedRef.current) {
                 finishedRef.current = true;
-                onFinish(scoreRef.current);
+                finishRef.current(scoreRef.current);
               }
             },
           };
@@ -382,15 +551,21 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
       <div className="grid grid-cols-2 gap-3 w-full max-w-md">
         <button
           type="button"
+          disabled={isCpuControlled}
           onClick={() => hitDrum('don')}
-          className="rounded-xl bg-[#D9381E] py-3.5 font-display text-lg font-black text-white shadow hover:bg-[#C02E16] active:scale-95"
+          className={`rounded-xl bg-[#D9381E] py-3.5 font-display text-lg font-black text-white shadow hover:bg-[#C02E16] transition-transform ${
+            cpuHitKind === 'don' ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
+          }`}
         >
           ドン (赤 · Fキー)
         </button>
         <button
           type="button"
+          disabled={isCpuControlled}
           onClick={() => hitDrum('ka')}
-          className="rounded-xl bg-[#1D4E89] py-3.5 font-display text-lg font-black text-white shadow hover:bg-[#163B68] active:scale-95"
+          className={`rounded-xl bg-[#1D4E89] py-3.5 font-display text-lg font-black text-white shadow hover:bg-[#163B68] transition-transform ${
+            cpuHitKind === 'ka' ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
+          }`}
         >
           カッ (青 · Jキー)
         </button>
@@ -402,16 +577,19 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({ onFinish }) => {
 /* 10. 風船割り！ギリギリポンプ (全員同時参加3Dバトル) */
 export interface BalloonPumpGameProps {
   participants: PlayerState[];
+  cpuDifficulty?: CpuDifficulty;
   onFinishAll: (scoresByPlayerId: Record<number, number>) => void;
 }
 
 export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
   participants,
+  cpuDifficulty = 'normal',
   onFinishAll,
 }) => {
   const [gameState, setGameState] = useState<BalloonPumpGameState>(() =>
     createBalloonPumpState(participants),
   );
+  const [cpuSpeed, setCpuSpeed] = useState<1 | 2 | 4>(1);
   const stateRef = useRef<BalloonPumpGameState>(gameState);
   stateRef.current = gameState;
 
@@ -421,6 +599,7 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
   finishCbRef.current = onFinishAll;
 
   const activeActor = gameState.participants[gameState.turnIndex];
+  const hasCpuParticipant = gameState.participants.some((p) => p.isCpu);
 
   const handleAction = useCallback(
     (playerId: number, action: { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' }) => {
@@ -451,9 +630,9 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
     finishedSentRef.current = true;
     const timer = window.setTimeout(() => {
       finishCbRef.current(getBalloonFinalScores(stateRef.current));
-    }, 1350);
+    }, Math.max(250, Math.round(1350 / cpuSpeed)));
     return () => clearTimeout(timer);
-  }, [gameState.ended]);
+  }, [gameState.ended, cpuSpeed]);
 
   // Automatic CPU turn orchestration around the shared 3D balloon
   useEffect(() => {
@@ -462,11 +641,19 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
     if (!actor || !actor.isCpu || actor.status !== 'active') return;
 
     const timer = window.setTimeout(() => {
-      const action = chooseCpuBalloonAction(stateRef.current, actor.playerId);
+      const action = chooseCpuBalloonAction(stateRef.current, actor.playerId, cpuDifficulty);
       handleAction(actor.playerId, action);
-    }, 620);
+    }, Math.max(100, Math.round(620 / cpuSpeed)));
     return () => clearTimeout(timer);
-  }, [gameState.ended, gameState.turnIndex, gameState.air, gameState.participants, handleAction]);
+  }, [
+    gameState.ended,
+    gameState.turnIndex,
+    gameState.air,
+    gameState.participants,
+    cpuDifficulty,
+    cpuSpeed,
+    handleAction,
+  ]);
 
   // Keyboard shortcuts for active human player (1/2/3 to pump, Space to cash out)
   useEffect(() => {
@@ -545,6 +732,11 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
                   <span className="truncate text-xs font-black text-[#1F2421]">
                     {p.name}
                   </span>
+                  {!p.isCpu && (
+                    <span className="rounded bg-[#1F2421] px-1 text-[9px] font-black text-white shrink-0">
+                      操作
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] font-bold text-[#57605A]">
                   {p.status === 'busted'
@@ -792,6 +984,28 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
         >
           降りて確定 ({activeActor?.score ?? 0}点)
         </button>
+        {hasCpuParticipant && !gameState.ended && (
+          <div className="flex items-center gap-1 rounded-xl border border-[#0EA5E9]/30 bg-[#F0F9FF] p-1">
+            {([1, 2, 4] as const).map((spd) => (
+              <button
+                key={spd}
+                type="button"
+                data-testid={`balloon-speed-${spd}`}
+                onClick={() => {
+                  sound.playClick();
+                  setCpuSpeed(spd);
+                }}
+                className={`rounded-lg px-2 py-1 text-xs font-black transition-colors cursor-pointer ${
+                  cpuSpeed === spd
+                    ? 'bg-[#0284C7] text-white shadow-sm'
+                    : 'text-[#0284C7] hover:bg-white'
+                }`}
+              >
+                {spd}×
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

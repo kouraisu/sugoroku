@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { Camera, ChevronDown, ChevronUp, Shield } from 'lucide-react';
-import { CHARACTERS, ITEMS } from '../game/boardData';
+import { CHARACTERS, CPU_DIFFICULTY_META, ITEMS, WIN_RULE_META } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
-import { BoardCourse, ItemId, PlayerState, TurnPhase } from '../game/types';
+import { STAR_TARGET_COUNT } from '../game/rules';
+import { BoardCourse, CpuDifficulty, ItemId, PlayerState, TurnPhase, WinRuleMode } from '../game/types';
 import { CameraViewMode } from './Sugoroku3DViewport';
 
 interface SugorokuBoardProps {
   course: BoardCourse;
+  winRule: WinRuleMode;
+  cpuDifficulty: CpuDifficulty;
+  cpuSpeed?: 1 | 2 | 4;
   players: PlayerState[];
   currentPlayerIndex: number;
   turnNumber: number;
@@ -16,6 +20,7 @@ interface SugorokuBoardProps {
   statusMessage: string;
   cameraMode: CameraViewMode;
   onToggleCameraMode: () => void;
+  onChangeCpuSpeed?: (speed: 1 | 2 | 4) => void;
   onRollDice: () => void;
   onUseItem: (itemId: ItemId) => void;
 }
@@ -79,6 +84,9 @@ function DiceFaceBadge({ value, rolling }: { value: number; rolling: boolean }) 
 
 export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
   course,
+  winRule,
+  cpuDifficulty,
+  cpuSpeed = 1,
   players,
   currentPlayerIndex,
   turnNumber,
@@ -88,12 +96,15 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
   statusMessage,
   cameraMode,
   onToggleCameraMode,
+  onChangeCpuSpeed,
   onRollDice,
   onUseItem,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const activePlayer = players[currentPlayerIndex];
   const canHumanRoll = !activePlayer.isCpu && phase === 'ready';
+  const showCpuControls = activePlayer.isCpu && phase !== 'minigame_play';
+  const starGoalLeft = Math.max(0, STAR_TARGET_COUNT - Math.max(...players.map((p) => p.stars)));
 
   return (
     <div className="relative z-10 flex-1 flex flex-col justify-between p-3 md:p-4 pointer-events-none">
@@ -172,7 +183,13 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
           className="mb-1 inline-flex items-center gap-1 rounded-t-xl border border-b-0 border-[#0EA5E9]/30 bg-white/90 px-3 py-0.5 text-[11px] font-bold text-[#0284C7] shadow-sm hover:bg-white"
         >
           {dockCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          <span>{dockCollapsed ? '操作バーを開く' : `${course.name} · ${turnNumber}ターン目`}</span>
+          <span>
+            {dockCollapsed
+              ? '操作バーを開く'
+              : `${course.name} · ${turnNumber}ターン目 · ${WIN_RULE_META[winRule].shortLabel}${
+                  winRule === 'star_target' ? `(あと★${starGoalLeft})` : ''
+                } · CPU:${CPU_DIFFICULTY_META[cpuDifficulty].label}`}
+          </span>
         </button>
 
         {!dockCollapsed && (
@@ -242,25 +259,50 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                data-testid="roll-dice-btn"
-                disabled={!canHumanRoll}
-                onClick={onRollDice}
-                className={`rounded-2xl px-5 py-3 font-display text-sm md:text-base font-black transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] ${
-                  canHumanRoll
-                    ? 'animate-fx-cta bg-[#FF4757] text-white shadow-md hover:bg-[#E11D48] active:scale-[0.98]'
-                    : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
-                }`}
-              >
-                {activePlayer.isCpu
-                  ? 'CPU操作中...'
-                  : phase === 'rolling'
+              {showCpuControls ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="hidden sm:inline text-xs font-black text-[#0284C7] whitespace-nowrap">
+                    CPU速度
+                  </span>
+                  {onChangeCpuSpeed && (
+                    <div className="flex items-center gap-0.5 rounded-xl border border-[#0EA5E9]/30 bg-[#F0F9FF] p-0.5">
+                      {([1, 2, 4] as const).map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          data-testid={`board-cpu-speed-${spd}`}
+                          onClick={() => onChangeCpuSpeed(spd)}
+                          className={`rounded-lg px-2.5 py-2 text-xs font-black transition-colors cursor-pointer ${
+                            cpuSpeed === spd
+                              ? 'bg-[#0284C7] text-white shadow-sm'
+                              : 'text-[#0284C7] hover:bg-white'
+                          }`}
+                        >
+                          {spd}×
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="roll-dice-btn"
+                  disabled={!canHumanRoll}
+                  onClick={onRollDice}
+                  className={`rounded-2xl px-5 py-3 font-display text-sm md:text-base font-black transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] ${
+                    canHumanRoll
+                      ? 'animate-fx-cta bg-[#FF4757] text-white shadow-md hover:bg-[#E11D48] active:scale-[0.98]'
+                      : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+                  }`}
+                >
+                  {phase === 'rolling'
                     ? '回転中...'
                     : phase === 'moving'
                       ? '移動中...'
                       : 'サイコロを振る'}
-              </button>
+                </button>
+              )}
             </div>
           </section>
         )}
