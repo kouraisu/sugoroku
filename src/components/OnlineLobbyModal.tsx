@@ -62,17 +62,61 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
   const isHost = Boolean(activeRoom && user && activeRoom.hostId === user.uid);
   const myMember = members.find((m) => m.uid === user?.uid) ?? null;
 
+  const formatAuthError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    switch (code) {
+      case 'auth/popup-blocked':
+        return 'ブラウザがポップアップをブロックしました。アドレスバーのポップアップ許可をオンにするか、新しいタブで開いて再試行してください。(auth/popup-blocked)';
+      case 'auth/popup-closed-by-user':
+        return 'ログイン画面が途中で閉じられました。もう一度ボタンを押してGoogleアカウントを選択してください。(auth/popup-closed-by-user)';
+      case 'auth/cancelled-popup-request':
+        return '前のログイン処理と重なってキャンセルされました。数秒おいてもう一度お試しください。(auth/cancelled-popup-request)';
+      case 'auth/unauthorized-domain':
+        return `このドメイン（${hostname}）がFirebaseの「承認済みドメイン」に登録されていません。Firebase管理画面 → Authentication → 設定 → 承認済みドメインに追加してください。(auth/unauthorized-domain)`;
+      case 'auth/operation-not-allowed':
+        return 'FirebaseでGoogleログインがまだ有効になっていません。Firebase管理画面 → Authentication → Sign-in method でGoogleを有効にしてください。(auth/operation-not-allowed)';
+      case 'auth/network-request-failed':
+        return '通信エラーが発生しました。ネットワーク接続や広告ブロッカーを確認して再試行してください。(auth/network-request-failed)';
+      case 'auth/web-storage-unsupported':
+        return 'このブラウザ環境ではログイン情報を保存できません。Cookieを有効にするか、通常ブラウザ・新しいタブで開いてください。(auth/web-storage-unsupported)';
+      case 'auth/operation-not-supported-in-this-environment':
+        return 'この埋め込み画面ではログインポップアップを開けません。下のリンクから新しいタブでアプリを開いてお試しください。(auth/operation-not-supported-in-this-environment)';
+      case 'auth/internal-error':
+        return '認証処理で内部エラーが発生しました。新しいタブで開き直すか、数秒おいて再試行してください。(auth/internal-error)';
+      default: {
+        const msg = err instanceof Error ? err.message : String(err);
+        return code
+          ? `ログインに失敗しました。（${code}）`
+          : `ログインに失敗しました。（${msg.slice(0, 80)}）`;
+      }
+    }
+  };
+
   const handleSignIn = async () => {
     setErrorMsg('');
     setBusy(true);
+    let signedInUser: User | null = null;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user.displayName) {
-        setNickname(cred.user.displayName.slice(0, 12));
-      }
+      signedInUser = cred.user;
+    } catch (err) {
+      console.error('Firebase Auth sign-in error:', err);
+      setErrorMsg(formatAuthError(err));
+      setBusy(false);
+      return;
+    }
+
+    if (signedInUser?.displayName) {
+      setNickname(signedInUser.displayName.slice(0, 12));
+    }
+    try {
       sound.playSuccess();
     } catch {
-      setErrorMsg('ログインに失敗しました。ポップアップを許可して再試行してください。');
+      // Audio playback errors must not masquerade as login failures
     } finally {
       setBusy(false);
     }
@@ -199,8 +243,22 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-6 py-3 font-display text-sm font-black text-white shadow hover:bg-[#0369A1] disabled:opacity-60 cursor-pointer"
             >
               <LogIn className="h-4 w-4" />
-              <span>Googleでログインして始める</span>
+              <span>{busy ? 'ログイン画面を開いています…' : 'Googleでログインして始める'}</span>
             </button>
+            {typeof window !== 'undefined' && window.self !== window.top && (
+              <p className="text-[11px] leading-relaxed text-[#64748B]">
+                プレビュー画面でポップアップがブロックされる場合は、
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-[#0284C7] underline hover:text-[#0369A1]"
+                >
+                  新しいタブでアプリを開く
+                </a>
+                とログインしやすくなります。
+              </p>
+            )}
           </div>
         ) : activeRoom ? (
           /* Waiting Room View */
