@@ -15,6 +15,12 @@ import {
   generateLandmarkEvent,
   getBalloonFinalScores,
   getCpuMiniGameBand,
+  applyCourseMinusLoss,
+  applyCoursePlusGain,
+  generateCourseEvent,
+  getCourseDiceEffect,
+  getCourseOnsenCoinBonus,
+  getCourseShieldCounterBonus,
   pickRandomDuelMiniGame,
   planBoardSteps,
   resolveDuelOutcome,
@@ -23,10 +29,12 @@ import {
   simulateCpuMiniGameScore,
 } from './rules';
 
-test('catalog includes 16 distinct mini-games', () => {
-  assert.equal(MINIGAME_CATALOG.length, 16);
+test('catalog includes 22 distinct mini-games (with 3 2v2 and 3 1v3 team games)', () => {
+  assert.equal(MINIGAME_CATALOG.length, 22);
   const ids = new Set(MINIGAME_CATALOG.map((m) => m.id));
-  assert.equal(ids.size, 16);
+  assert.equal(ids.size, 22);
+  assert.equal(MINIGAME_CATALOG.filter((m) => m.teamMode === '2v2').length, 3);
+  assert.equal(MINIGAME_CATALOG.filter((m) => m.teamMode === '1v3').length, 3);
 });
 
 test('createInitialPlayers initializes names, coins, and items properly', () => {
@@ -292,9 +300,12 @@ test('landmark tiles exist on both courses and generate themed events', () => {
   assert.ok(generateLandmarkEvent('castle', () => 0.05).title.includes('お城'));
 });
 
-test('duel helpers exclude balloon_pump, pick valid rivals, and transfer exact stakes', () => {
-  for (let i = 0; i < 20; i++) {
-    assert.notEqual(pickRandomDuelMiniGame(null, () => i / 20), 'balloon_pump');
+test('duel helpers exclude balloon_pump and team games, pick valid rivals, and transfer exact stakes', () => {
+  for (let i = 0; i < 30; i++) {
+    const pick = pickRandomDuelMiniGame(null, () => i / 30);
+    assert.notEqual(pick, 'balloon_pump');
+    const meta = MINIGAME_CATALOG.find((m) => m.id === pick);
+    assert.equal(meta?.teamMode, undefined, `Duel must not pick team game ${pick}`);
   }
 
   const players = createInitialPlayers([
@@ -324,4 +335,52 @@ test('duel helpers exclude balloon_pump, pick valid rivals, and transfer exact s
   assert.equal(tieRes.players[1].stars, 1);
 });
 
+test('all 6 courses have valid connected paths to goal and distinct gimmick mechanics', () => {
+  const courseIds = Object.keys(BOARD_COURSES);
+  assert.equal(courseIds.length, 6);
 
+  for (const course of Object.values(BOARD_COURSES)) {
+    const byId = new Map(course.tiles.map((t) => [t.id, t]));
+    assert.ok(byId.has(course.goalTileId), `${course.id} missing goal tile`);
+    // Verify BFS reachability from start tile 0 to goalTileId
+    const visited = new Set<number>([0]);
+    const queue: number[] = [0];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      const tile = byId.get(cur);
+      assert.ok(tile, `${course.id} broken tile ref ${cur}`);
+      for (const nextId of tile.nextIds) {
+        assert.ok(byId.has(nextId), `${course.id} tile ${cur} points to missing ${nextId}`);
+        if (!visited.has(nextId)) {
+          visited.add(nextId);
+          queue.push(nextId);
+        }
+      }
+    }
+    assert.ok(visited.has(course.goalTileId), `${course.id} goal not reachable from start`);
+  }
+
+  // Ocean: +1.5x plus gain, rolling 1 triggers +2 steps
+  assert.equal(applyCoursePlusGain('ocean', 10), 15);
+  assert.equal(getCourseDiceEffect('ocean', [1]).extraSteps, 2);
+  assert.equal(getCourseDiceEffect('ocean', [4]).extraSteps, 0);
+
+  // Volcano: 1.25x minus loss, shield counter +15, rolling 6 triggers +12 coins
+  assert.equal(applyCourseMinusLoss('volcano', 20), 25);
+  assert.equal(getCourseShieldCounterBonus('volcano'), 15);
+  assert.equal(getCourseDiceEffect('volcano', [6]).coinBonus, 12);
+  assert.equal(getCourseDiceEffect('volcano', [3]).coinBonus, 0);
+
+  // Cloud: permanent +1 tailwind on every roll
+  assert.equal(getCourseDiceEffect('cloud', [3]).extraSteps, 1);
+
+  // Snow: even sum +1 ice slide, onsen +10 bonus
+  assert.equal(getCourseDiceEffect('snow', [4]).extraSteps, 1);
+  assert.equal(getCourseDiceEffect('snow', [3]).extraSteps, 0);
+  assert.equal(getCourseOnsenCoinBonus('snow'), 10);
+
+  for (const id of ['ocean', 'volcano', 'cloud', 'snow'] as const) {
+    const ev = generateCourseEvent(id, () => 0.2);
+    assert.ok(ev.title.length > 0 && ev.description.length > 0);
+  }
+});

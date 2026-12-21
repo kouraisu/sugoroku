@@ -402,8 +402,8 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
         timeScale={timeScale}
         className={`h-64 sm:h-72 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-none'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
-          camera.position.set(0, 6.2, 4.9);
-          camera.lookAt(0, 0, 0.25);
+          camera.position.set(0, 6.4, 6.35);
+          camera.lookAt(0, 0, 0.75);
 
           const woodTex = track(createWoodBoardTexture(maxAniso));
           const rimMat = track(new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65 }));
@@ -474,6 +474,15 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
           poiGroup.add(poiRim, poiPaper, poiHandle);
           poiGroup.position.set(0, 0.35, 0);
           scene.add(poiGroup);
+
+          // Player's own character pawn crouching behind the south edge of the basin
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const playerPawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          playerPawn.scale.setScalar(0.95);
+          playerPawn.position.set(0, 0, 3.25);
+          playerPawn.rotation.y = Math.PI;
+          scene.add(playerPawn);
 
           // Shared fish geometries/materials
           const bodyGeo = track(new THREE.SphereGeometry(0.24, 12, 10));
@@ -655,6 +664,13 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
               const dipY = dipAnim > 0 ? 0.35 - Math.sin(dipAnim * Math.PI) * 0.42 : 0.35;
               poiGroup.position.set(aimRef.current.x, dipY, aimRef.current.z);
 
+              // Animate player character following the Poi horizontally and leaning in on scoop
+              const targetPawnX = THREE.MathUtils.clamp(aimRef.current.x * 0.72, -3.0, 3.0);
+              playerPawn.position.x = THREE.MathUtils.lerp(playerPawn.position.x, targetPawnX, 1 - Math.exp(-10 * dt));
+              playerPawn.position.y = Math.abs(Math.sin(elapsed * 4.5)) * 0.06;
+              playerPawn.rotation.x = dipAnim > 0 ? Math.sin(dipAnim * Math.PI) * 0.28 : 0.08;
+              playerPawn.rotation.y = Math.PI + THREE.MathUtils.clamp((aimRef.current.x - playerPawn.position.x) * 0.16, -0.35, 0.35);
+
               if (rippleAnim > 0) {
                 rippleAnim = Math.max(0, rippleAnim - dt * 2.4);
                 rippleMat.opacity = rippleAnim * 0.75;
@@ -804,8 +820,8 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
         timeScale={timeScale}
         className={`h-64 sm:h-72 w-full max-w-xl ${isCpuControlled ? 'pointer-events-none' : 'cursor-pointer'}`}
         onSetup={({ scene, camera, maxAniso, track }) => {
-          camera.position.set(0, 5.8, 6.9);
-          camera.lookAt(0, 0.2, 0.3);
+          camera.position.set(0, 6.2, 7.65);
+          camera.lookAt(0, 0.15, -0.25);
 
           const woodTex = track(createWoodBoardTexture(maxAniso));
           const table = new THREE.Mesh(
@@ -893,6 +909,15 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
           malletGroup.add(malletHead, malletHandle);
           malletGroup.position.set(0, 0.35, 0.25);
           scene.add(malletGroup);
+
+          // Player's own character pawn behind the north edge of the table cheering & tracking the mallet
+          const shadowTex = track(createContactShadowTexture());
+          const charMeta = CHARACTERS[player.characterId];
+          const playerPawn = createCharacterPawnGroup(player.characterId, charMeta.color, shadowTex);
+          playerPawn.scale.setScalar(1.0);
+          playerPawn.position.set(0, 0, -3.55);
+          playerPawn.rotation.y = 0;
+          scene.add(playerPawn);
 
           let malletSwing = 0;
           const malletTarget = { x: 0, z: 0.25 };
@@ -1067,6 +1092,12 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
               } else {
                 malletGroup.rotation.x = 0;
               }
+
+              // Track player character smoothly behind the board and hop on every whack
+              const targetPawnX = THREE.MathUtils.clamp(malletTarget.x * 0.78, -2.8, 2.8);
+              playerPawn.position.x = THREE.MathUtils.lerp(playerPawn.position.x, targetPawnX, 1 - Math.exp(-10 * dt));
+              playerPawn.position.y = Math.abs(Math.sin(gameTime * 4.5)) * 0.08 + (malletSwing > 0 ? Math.sin(malletSwing * Math.PI) * 0.32 : 0);
+              playerPawn.rotation.y = THREE.MathUtils.clamp((malletTarget.x - playerPawn.position.x) * 0.22, -0.4, 0.4);
 
               if (rem <= 0) {
                 finishedRef.current = true;

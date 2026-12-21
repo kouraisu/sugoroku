@@ -11,6 +11,7 @@ interface SugorokuBoardProps {
   winRule: WinRuleMode;
   cpuDifficulty: CpuDifficulty;
   cpuSpeed?: 1 | 2 | 4;
+  hideCpuSpeed?: boolean;
   players: PlayerState[];
   currentPlayerIndex: number;
   turnNumber: number;
@@ -87,6 +88,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
   winRule,
   cpuDifficulty,
   cpuSpeed = 1,
+  hideCpuSpeed = false,
   players,
   currentPlayerIndex,
   turnNumber,
@@ -260,30 +262,36 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
               </div>
 
               {showCpuControls ? (
-                <div className="flex items-center gap-1.5">
-                  <span className="hidden sm:inline text-xs font-black text-[#0284C7] whitespace-nowrap">
-                    CPU速度
+                hideCpuSpeed ? (
+                  <span className="text-xs font-black text-[#0284C7] whitespace-nowrap">
+                    CPUの番…
                   </span>
-                  {onChangeCpuSpeed && (
-                    <div className="flex items-center gap-0.5 rounded-xl border border-[#0EA5E9]/30 bg-[#F0F9FF] p-0.5">
-                      {([1, 2, 4] as const).map((spd) => (
-                        <button
-                          key={spd}
-                          type="button"
-                          data-testid={`board-cpu-speed-${spd}`}
-                          onClick={() => onChangeCpuSpeed(spd)}
-                          className={`rounded-lg px-2.5 py-2 text-xs font-black transition-colors cursor-pointer ${
-                            cpuSpeed === spd
-                              ? 'bg-[#0284C7] text-white shadow-sm'
-                              : 'text-[#0284C7] hover:bg-white'
-                          }`}
-                        >
-                          {spd}×
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <span className="hidden sm:inline text-xs font-black text-[#0284C7] whitespace-nowrap">
+                      CPU速度
+                    </span>
+                    {onChangeCpuSpeed && (
+                      <div className="flex items-center gap-0.5 rounded-xl border border-[#0EA5E9]/30 bg-[#F0F9FF] p-0.5">
+                        {([1, 2, 4] as const).map((spd) => (
+                          <button
+                            key={spd}
+                            type="button"
+                            data-testid={`board-cpu-speed-${spd}`}
+                            onClick={() => onChangeCpuSpeed(spd)}
+                            className={`rounded-lg px-2.5 py-2 text-xs font-black transition-colors cursor-pointer ${
+                              cpuSpeed === spd
+                                ? 'bg-[#0284C7] text-white shadow-sm'
+                                : 'text-[#0284C7] hover:bg-white'
+                            }`}
+                          >
+                            {spd}×
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
               ) : (
                 <button
                   type="button"

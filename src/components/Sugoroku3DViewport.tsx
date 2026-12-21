@@ -16,23 +16,30 @@ import {
 } from '../three/boardLayout';
 import {
   createBeachParasolGroup,
+  createCoralReefGroup,
   createEdoCastleKeepGroup,
   createFestivalBlimpGroup,
   createFiveStoryPagodaGroup,
+  createGiantSeafoodFishGroup,
   createGoalBeaconGroup,
   createGrandStartArchGroup,
   createHarborPierGroup,
   createKoiPondGroup,
   createMachiyaHouseGroup,
   createMtFujiGroup,
+  createObsidianSpireGroup,
   createOnsenBathGroup,
   createRainbowArchGroup,
   createSeagullGroup,
   createShrineHallGroup,
   createSkyDome,
+  createSkyWindmillGroup,
+  createSnowMountainPeakGroup,
+  createSnowmanGroup,
   createStoneLanternGroup,
   createTropicalPeaksGroup,
   createTropicalPoolGroup,
+  createVolcanoCalderaGroup,
   createWaterfallGroup,
   createYaguraTowerGroup,
 } from '../three/landmarks';
@@ -515,16 +522,23 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       steamPuffs: { mesh: THREE.Mesh; baseX: number; baseZ: number; offset: number }[];
       koiList: { mesh: THREE.Mesh; radiusX: number; radiusZ: number; speed: number; phase: number }[];
       waterfalls: { streaks: THREE.Mesh[]; splash?: THREE.Mesh; fallHeight: number }[];
+      windmillBlades: THREE.Group[];
     } = {
       portalRings: [],
       floatingProps: [],
       steamPuffs: [],
       koiList: [],
       waterfalls: [],
+      windmillBlades: [],
     };
 
     const buildCourseGeometry = (activeCourse: BoardCourse) => {
       const isEdo = activeCourse.id === 'standard';
+      const isShort = activeCourse.id === 'short';
+      const isOcean = activeCourse.id === 'ocean';
+      const isVolcano = activeCourse.id === 'volcano';
+      const isCloud = activeCourse.id === 'cloud';
+      const isSnow = activeCourse.id === 'snow';
 
       // Clear & dispose previous course meshes
       while (courseGroup.children.length > 0) {
@@ -541,16 +555,191 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       while (dynamicDisposables.length > 0) {
         dynamicDisposables.pop()?.dispose();
       }
-      animatedLandmarks = { portalRings: [], floatingProps: [], steamPuffs: [], koiList: [], waterfalls: [] };
+      animatedLandmarks = {
+        portalRings: [],
+        floatingProps: [],
+        steamPuffs: [],
+        koiList: [],
+        waterfalls: [],
+        windmillBlades: [],
+      };
 
       // Course-matched Sky Dome & Fog
       skyDomeHolder.add(createSkyDome(activeCourse.id));
       if (scene.fog instanceof THREE.Fog) {
-        scene.fog.color.setHex(isEdo ? 0xf5ecd7 : 0xdaf3ff);
+        const fogHex = isVolcano
+          ? 0x450a0a
+          : isCloud
+            ? 0xe0f2fe
+            : isSnow
+              ? 0xdbeafe
+              : isOcean
+                ? 0xbae6fd
+                : isEdo
+                  ? 0xf5ecd7
+                  : 0xdaf3ff;
+        scene.fog.color.setHex(fogHex);
       }
-      // Swap island lawn texture to match map theme!
-      grassMat.map = isEdo ? edoGroundTex : grassTex;
+
+      // Reset & theme shared island surfaces, ocean, lights, rock tints & outer sky props
+      if (isVolcano) {
+        oceanMat.map = waterTex;
+        oceanMat.color.setHex(0xdc2626);
+        oceanMat.emissive.setHex(0xb91c1c);
+        oceanMat.emissiveIntensity = 0.65;
+        foamMat.color.setHex(0xf97316);
+        foamMat.emissive.setHex(0xc2410c);
+        foamMat.emissiveIntensity = 0.55;
+        foamMat.opacity = 0.92;
+        cliffMat.color.setHex(0x1c1917);
+        beachMat.color.setHex(0x292524);
+        grassMat.map = null;
+        grassMat.color.setHex(0x292524);
+        isletRockMat.color.setHex(0x1c1917);
+        isletGrassMat.color.setHex(0x44403c);
+        hemiLight.color.setHex(0xfb923c);
+        hemiLight.groundColor.setHex(0x450a0a);
+        hemiLight.intensity = 0.58;
+        sunLight.color.setHex(0xfdba74);
+        sunLight.intensity = 0.98;
+        rimLight.color.setHex(0xea580c);
+        rimLight.intensity = 0.6;
+        sailboat1.visible = false;
+        sailboat2.visible = false;
+        rainbowArch.visible = false;
+        balloon1.visible = false;
+        balloon2.visible = false;
+        seagulls.forEach((sg) => { sg.group.visible = false; });
+      } else if (isCloud) {
+        oceanMat.map = null;
+        oceanMat.color.setHex(0xf8fafc);
+        oceanMat.emissive.setHex(0xe0f2fe);
+        oceanMat.emissiveIntensity = 0.25;
+        foamMat.color.setHex(0xfef3c7);
+        foamMat.emissive.setHex(0x000000);
+        foamMat.emissiveIntensity = 0;
+        foamMat.opacity = 0.85;
+        cliffMat.color.setHex(0x818cf8);
+        beachMat.color.setHex(0xc7d2fe);
+        grassMat.map = null;
+        grassMat.color.setHex(0xdbeafe);
+        isletRockMat.color.setHex(0xc7d2fe);
+        isletGrassMat.color.setHex(0xf0f9ff);
+        hemiLight.color.setHex(0xe0f2fe);
+        hemiLight.groundColor.setHex(0x93c5fd);
+        hemiLight.intensity = 0.72;
+        sunLight.color.setHex(0xffffff);
+        sunLight.intensity = 1.05;
+        rimLight.color.setHex(0xfde68a);
+        rimLight.intensity = 0.5;
+        sailboat1.visible = false;
+        sailboat2.visible = false;
+        rainbowArch.visible = true;
+        balloon1.visible = true;
+        balloon2.visible = true;
+        seagulls.forEach((sg) => { sg.group.visible = false; });
+      } else if (isSnow) {
+        oceanMat.map = waterTex;
+        oceanMat.color.setHex(0x93c5fd);
+        oceanMat.emissive.setHex(0x1d4ed8);
+        oceanMat.emissiveIntensity = 0.14;
+        foamMat.color.setHex(0xe0f2fe);
+        foamMat.emissive.setHex(0x000000);
+        foamMat.emissiveIntensity = 0;
+        foamMat.opacity = 0.9;
+        cliffMat.color.setHex(0x64748b);
+        beachMat.color.setHex(0xe2e8f0);
+        grassMat.map = null;
+        grassMat.color.setHex(0xf8fafc);
+        isletRockMat.color.setHex(0x64748b);
+        isletGrassMat.color.setHex(0xf8fafc);
+        hemiLight.color.setHex(0xbae6fd);
+        hemiLight.groundColor.setHex(0xe2e8f0);
+        hemiLight.intensity = 0.72;
+        sunLight.color.setHex(0xf0f9ff);
+        sunLight.intensity = 1.08;
+        rimLight.color.setHex(0x93c5fd);
+        rimLight.intensity = 0.58;
+        sailboat1.visible = false;
+        sailboat2.visible = false;
+        rainbowArch.visible = false;
+        balloon1.visible = true;
+        balloon2.visible = true;
+        seagulls.forEach((sg) => { sg.group.visible = false; });
+      } else if (isOcean) {
+        oceanMat.map = waterTex;
+        oceanMat.color.setHex(0x38bdf8);
+        oceanMat.emissive.setHex(0x0369a1);
+        oceanMat.emissiveIntensity = 0.14;
+        foamMat.color.setHex(0xf0f9ff);
+        foamMat.emissive.setHex(0x000000);
+        foamMat.emissiveIntensity = 0;
+        foamMat.opacity = 0.88;
+        cliffMat.color.setHex(0x64748b);
+        beachMat.color.setHex(0xfde68a);
+        grassMat.map = grassTex;
+        grassMat.color.setHex(0xa7f3d0);
+        isletRockMat.color.setHex(0x64748b);
+        isletGrassMat.color.setHex(0x2dd4bf);
+        hemiLight.color.setHex(0x7dd3fc);
+        hemiLight.groundColor.setHex(0x0d9488);
+        hemiLight.intensity = 0.62;
+        sunLight.color.setHex(0xfffbeb);
+        sunLight.intensity = 1.08;
+        rimLight.color.setHex(0xe0f2fe);
+        rimLight.intensity = 0.55;
+        sailboat1.visible = true;
+        sailboat2.visible = true;
+        rainbowArch.visible = true;
+        balloon1.visible = true;
+        balloon2.visible = true;
+        seagulls.forEach((sg) => { sg.group.visible = true; });
+      } else {
+        oceanMat.map = waterTex;
+        oceanMat.color.setHex(0xffffff);
+        oceanMat.emissive.setHex(0x000000);
+        oceanMat.emissiveIntensity = 0;
+        foamMat.color.setHex(0xe0f2fe);
+        foamMat.emissive.setHex(0x000000);
+        foamMat.emissiveIntensity = 0;
+        foamMat.opacity = 0.85;
+        cliffMat.color.setHex(0x64748b);
+        beachMat.color.setHex(0xfde68a);
+        grassMat.map = isEdo ? edoGroundTex : grassTex;
+        grassMat.color.setHex(0xffffff);
+        isletRockMat.color.setHex(0x64748b);
+        isletGrassMat.color.setHex(0x22c55e);
+        hemiLight.color.setHex(0xbae6fd);
+        hemiLight.groundColor.setHex(0x16a34a);
+        hemiLight.intensity = 0.54;
+        sunLight.color.setHex(0xfff4d6);
+        sunLight.intensity = 1.05;
+        rimLight.color.setHex(0xe0f2fe);
+        rimLight.intensity = 0.55;
+        sailboat1.visible = true;
+        sailboat2.visible = true;
+        rainbowArch.visible = true;
+        balloon1.visible = true;
+        balloon2.visible = true;
+        seagulls.forEach((sg) => { sg.group.visible = true; });
+      }
+      oceanMat.needsUpdate = true;
+      foamMat.needsUpdate = true;
       grassMat.needsUpdate = true;
+
+      for (let i = 0; i < rockCount; i++) {
+        if (isVolcano) {
+          rockTint.setHex(i % 2 === 0 ? 0x1c1917 : 0x44403c);
+        } else if (isCloud) {
+          rockTint.setHex(i % 2 === 0 ? 0xe0e7ff : 0xc7d2fe);
+        } else if (isSnow) {
+          rockTint.setHex(i % 2 === 0 ? 0x94a3b8 : 0xcbd5e1);
+        } else {
+          rockTint.setHex(i % 2 === 0 ? 0x64748b : 0x94a3b8);
+        }
+        rocksMesh.setColorAt(i, rockTint);
+      }
+      if (rocksMesh.instanceColor) rocksMesh.instanceColor.needsUpdate = true;
 
       const tileMap = buildWorldTileMap(activeCourse);
       cachedTileMap = tileMap;
@@ -800,7 +989,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           courseGroup.add(pTrunks, pLow, pTop);
           dynamicDisposables.push(pTrunkGeo, pCone1Geo, pCone2Geo, pGreenMat);
         }
-      } else {
+      } else if (isShort) {
         // ----- SHORT: おてがる縁日リゾート島 (Tropical Festival Resort Island) -----
         // Distant lush twin tropical peaks framing the sparkling resort horizon
         const peaks = createTropicalPeaksGroup();
@@ -1026,6 +1215,294 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         if (ssPuffs.instanceColor) ssPuffs.instanceColor.needsUpdate = true;
         courseGroup.add(ssTrunks, ssPuffs);
         dynamicDisposables.push(ssTrunkGeo, ssTrunkMat, ssPuffGeo, ssPuffMat);
+      } else if (isOcean) {
+        // ----- OCEAN: 大海原！魚介パラダイス (Wide Seafood Ocean Kingdom) -----
+        const peaks = createTropicalPeaksGroup();
+        peaks.position.set(14, -2.4, -110);
+        peaks.scale.setScalar(1.3);
+        courseGroup.add(peaks);
+
+        // Wooden harbor piers extending into sparkling turquoise bay
+        const pierS = createHarborPierGroup(woodTex);
+        pierS.position.set(-14.0, -1.65, 29.0);
+        courseGroup.add(pierS);
+        const pierE = createHarborPierGroup(woodTex);
+        pierE.position.set(38.0, -1.65, 16.0);
+        pierE.rotation.y = Math.PI * 0.4;
+        courseGroup.add(pierE);
+
+        // Striped Coastal Lighthouse guiding fishing boats
+        const lighthouse = createLighthouseGroup();
+        lighthouse.position.set(-39.0, -0.3, -18.0);
+        courseGroup.add(lighthouse);
+        animatedLandmarks.beamPivot = lighthouse.userData.beamPivot;
+
+        // Turquoise Resort Pool tucked clear of central bay tiles
+        const pool = createTropicalPoolGroup();
+        pool.position.set(14.5, 0, 10.5);
+        pool.scale.setScalar(0.72);
+        courseGroup.add(pool);
+        animatedLandmarks.floatRing = pool.userData.floatRing;
+
+        // Giant leaping seafood fish (鯛 / マグロ / サケ) framing the wide ocean course!
+        const fishSpecs: [number, number, number, number, number, number][] = [
+          [-28, -1.2, 28, 0xef4444, 0.7, 1.55],
+          [28, -1.1, 29, 0x2563eb, -0.6, 1.75],
+          [48, -1.2, 2, 0xf97316, -1.6, 1.5],
+          [-48, -1.2, 4, 0xef4444, 1.4, 1.65],
+          [-16, -1.0, -32, 0x3b82f6, 2.4, 1.8],
+          [20, -1.0, -33, 0xf43f5e, -2.5, 1.6],
+        ];
+        fishSpecs.forEach(([fx, fy, fz, col, ry, sc], idx) => {
+          const fish = createGiantSeafoodFishGroup(col);
+          fish.position.set(fx, fy, fz);
+          fish.rotation.y = ry;
+          fish.scale.setScalar(sc);
+          courseGroup.add(fish);
+          animatedLandmarks.floatingProps.push({ mesh: fish, baseY: fy, phase: idx * 1.15 });
+        });
+
+        // Vibrant coral reef clusters ringing the shoreline and lagoon
+        const coralSpecs: [number, number, number, number, number][] = [
+          [-34, 0, -2, 0xf43f5e, 1.35],
+          [35, 0, -4, 0xf97316, 1.25],
+          [-12, 0, -22, 0xa855f7, 1.3],
+          [16, 0, -22, 0xec4899, 1.2],
+          [-24, 0, 21, 0x14b8a6, 1.25],
+          [22, 0, 22, 0xf43f5e, 1.15],
+          [-11, 0, 1.5, 0xfacc15, 1.1],
+          [13, 0, -1.5, 0xf472b6, 1.15],
+        ];
+        coralSpecs.forEach(([cx, cy, cz, col, sc]) => {
+          const reef = createCoralReefGroup(col);
+          reef.position.set(cx, cy, cz);
+          reef.scale.setScalar(sc);
+          courseGroup.add(reef);
+        });
+
+        // Beach parasols along the sunny seafood shore
+        [
+          { x: -3.5, z: 25.0, col: 0x0ea5e9 },
+          { x: 10.0, z: 25.4, col: 0xf43f5e },
+          { x: 35.5, z: 12.0, col: 0xfacc15 },
+          { x: -36.5, z: 12.0, col: 0x10b981 },
+        ].forEach((b) => {
+          const p = createBeachParasolGroup(b.col);
+          p.position.set(b.x, -0.45, b.z);
+          courseGroup.add(p);
+        });
+
+        // Raised northern seafood boardwalk terrace supporting goal
+        const oceanTerraceMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.8 });
+        const oceanGoalMound = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.4, 1.8, 24), oceanTerraceMat);
+        const oceanGoalPos = tileToWorld(activeCourse.tiles[activeCourse.goalTileId], activeCourse.id);
+        oceanGoalMound.position.set(oceanGoalPos.x, 0.72, oceanGoalPos.z);
+        courseGroup.add(oceanGoalMound);
+        dynamicDisposables.push(oceanTerraceMat, oceanGoalMound.geometry);
+      } else if (isVolcano) {
+        // ----- VOLCANO: 灼熱地獄！マグマ大火山 (Hellish Magma Volcano) -----
+        const caldera = createVolcanoCalderaGroup();
+        caldera.position.set(0, -2.5, -92);
+        caldera.scale.setScalar(1.38);
+        courseGroup.add(caldera);
+
+        // Glowing magma pit nestled clear behind the southern loop & caldera base
+        const lavaPitMat = new THREE.MeshStandardMaterial({
+          color: 0xb91c1c,
+          emissive: 0xea580c,
+          emissiveIntensity: 0.92,
+          roughness: 0.28,
+        });
+        const pitRimMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.92 });
+        const lavaPit = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.4, 0.28, 24), lavaPitMat);
+        lavaPit.position.set(-16.5, -0.08, -22.5);
+        const pitRim = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.72, 8, 24), pitRimMat);
+        pitRim.rotation.x = Math.PI / 2;
+        pitRim.position.set(-16.5, 0.08, -22.5);
+        const lavaPit2 = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 0.28, 20), lavaPitMat);
+        lavaPit2.position.set(17.5, -0.08, -22.5);
+        const pitRim2 = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.65, 8, 20), pitRimMat);
+        pitRim2.rotation.x = Math.PI / 2;
+        pitRim2.position.set(17.5, 0.08, -22.5);
+        courseGroup.add(lavaPit, pitRim, lavaPit2, pitRim2);
+        dynamicDisposables.push(
+          lavaPitMat,
+          pitRimMat,
+          lavaPit.geometry,
+          pitRim.geometry,
+          lavaPit2.geometry,
+          pitRim2.geometry,
+        );
+
+        // Jagged obsidian spires with glowing magma veins around the perimeter
+        const spireSpots: [number, number, number][] = [
+          [-38, -14, 1.5],
+          [38, -16, 1.65],
+          [-40, 10, 1.3],
+          [39, 12, 1.4],
+          [-24, -26, 1.75],
+          [24, -26, 1.8],
+          [-16, 25, 1.25],
+          [18, 25, 1.3],
+          [-14, 0, 1.15],
+          [14, -1, 1.2],
+          [0, -26, 1.6],
+        ];
+        spireSpots.forEach(([sx, sz, sc]) => {
+          const spire = createObsidianSpireGroup(sc);
+          spire.position.set(sx, 0, sz);
+          spire.rotation.y = sx * 0.13 + sz * 0.07;
+          courseGroup.add(spire);
+        });
+
+        // Raised obsidian pedestal under goal tile
+        const goalPos = tileToWorld(activeCourse.tiles[activeCourse.goalTileId], activeCourse.id);
+        const goalPed = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 5.0, 2.0, 10), pitRimMat);
+        goalPed.position.set(goalPos.x, 0.85, goalPos.z);
+        courseGroup.add(goalPed);
+        dynamicDisposables.push(goalPed.geometry);
+      } else if (isCloud) {
+        // ----- CLOUD: 天空の雲海パーク (Floating Sky Cloud Kingdom) -----
+        // Dreamy ivory windmills spinning gently in the permanent tailwind!
+        const windmillSpots: [number, number, number, number][] = [
+          [-31, 0, -18, 1.28],
+          [32, 0, -17, 1.22],
+          [-14, 0, -2.5, 1.05],
+          [15, 0, -1.5, 1.0],
+        ];
+        windmillSpots.forEach(([wx, wy, wz, sc]) => {
+          const wm = createSkyWindmillGroup(sc);
+          wm.position.set(wx, wy, wz);
+          wm.rotation.y = wx < 0 ? 0.35 : -0.35;
+          courseGroup.add(wm);
+          const pivot = wm.userData.bladesPivot as THREE.Group | undefined;
+          if (pivot) animatedLandmarks.windmillBlades.push(pivot);
+        });
+
+        // Fluffy sky clouds encircling the floating island rim
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2;
+          const cl = createCloudGroup();
+          cl.position.set(Math.cos(ang) * 44, -0.8 + (i % 3) * 0.55, Math.sin(ang) * 30);
+          cl.scale.setScalar(1.55 + (i % 3) * 0.25);
+          courseGroup.add(cl);
+        }
+
+        // Animated Ferris Wheel soaring above the sky park
+        const ferrisWheel = createFerrisWheelGroup();
+        ferrisWheel.position.set(0, 0.6, -24.5);
+        courseGroup.add(ferrisWheel);
+        animatedLandmarks.wheelPivot = ferrisWheel.userData.wheelPivot;
+        animatedLandmarks.gondolas = ferrisWheel.userData.gondolas;
+
+        // Pastel fountain plaza at center
+        const fountain = createFountainGroup();
+        fountain.position.set(0, 0, 2.0);
+        courseGroup.add(fountain);
+        animatedLandmarks.spout = fountain.userData.spout;
+
+        // Sky goal golden cloud pedestal
+        const cloudGoalMat = new THREE.MeshStandardMaterial({
+          color: 0xfef3c7,
+          emissive: 0xfde68a,
+          emissiveIntensity: 0.18,
+          roughness: 0.55,
+        });
+        const goalPos = tileToWorld(activeCourse.tiles[activeCourse.goalTileId], activeCourse.id);
+        const goalPed = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 5.2, 2.15, 24), cloudGoalMat);
+        goalPed.position.set(goalPos.x, 0.9, goalPos.z);
+        courseGroup.add(goalPed);
+        dynamicDisposables.push(cloudGoalMat, goalPed.geometry);
+      } else if (isSnow) {
+        // ----- SNOW: 極寒！白銀の雪山アルプス (Snowy Alpine Mountain Resort) -----
+        // Ring of majestic snow-capped alpine peaks across the northern & side horizons
+        const peakSpots: [number, number, number, number][] = [
+          [-52, -2, -74, 1.45],
+          [-16, -2, -88, 1.75],
+          [22, -2, -82, 1.6],
+          [56, -2, -64, 1.35],
+          [-70, -2, -28, 1.15],
+          [72, -2, -22, 1.2],
+        ];
+        peakSpots.forEach(([px, py, pz, sc]) => {
+          const peak = createSnowMountainPeakGroup(sc);
+          peak.position.set(px, py, pz);
+          peak.rotation.y = px * 0.04;
+          courseGroup.add(peak);
+        });
+
+        // Steaming outdoor snow-viewing hot spring (雪見露天風呂) in the valley!
+        const onsen = createOnsenBathGroup();
+        onsen.position.set(-14.5, 0, -2.5);
+        onsen.rotation.y = 0.3;
+        courseGroup.add(onsen);
+        if (onsen.userData.steamPuffs) {
+          animatedLandmarks.steamPuffs = onsen.userData.steamPuffs;
+        }
+
+        // Charming red-scarf snowmen welcoming players around the alpine resort (clear of tile paths)
+        const snowmanSpots: [number, number, number][] = [
+          [-26, 22, 1.35],
+          [24, 22, 1.25],
+          [-34, -8, 1.3],
+          [34, -6, 1.2],
+          [18, 9.5, 1.35],
+          [16, -23, 1.25],
+        ];
+        snowmanSpots.forEach(([sx, sz, sc]) => {
+          const sm = createSnowmanGroup(sc);
+          sm.position.set(sx, 0, sz);
+          sm.rotation.y = Math.atan2(-sx, -sz);
+          courseGroup.add(sm);
+        });
+
+        // Instanced snow-dusted alpine spruce pines ringing the snowy plateau
+        const snowPineCoords: [number, number, number][] = [];
+        for (let i = 0; i < 24; i++) {
+          const ang = (i / 24) * Math.PI * 2 + 0.08;
+          const px = Math.cos(ang) * 41.2;
+          const pz = Math.sin(ang) * 26.8;
+          if (Math.hypot(px, pz) < 30) continue;
+          snowPineCoords.push([px, pz, 0.92 + (i % 4) * 0.14]);
+        }
+        if (snowPineCoords.length > 0) {
+          const trunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 1.5, 6);
+          const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+          const spruceGeo = new THREE.ConeGeometry(1.4, 2.2, 8);
+          const spruceMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.78 });
+          const capGeo = new THREE.ConeGeometry(1.05, 1.65, 8);
+          const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.52 });
+
+          const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, snowPineCoords.length);
+          const lows = new THREE.InstancedMesh(spruceGeo, spruceMat, snowPineCoords.length);
+          const caps = new THREE.InstancedMesh(capGeo, capMat, snowPineCoords.length);
+          snowPineCoords.forEach(([px, pz, sc], idx) => {
+            _dummy.position.set(px, 0.75 * sc, pz);
+            _dummy.rotation.set(0, idx * 0.5, 0);
+            _dummy.scale.setScalar(sc);
+            _dummy.updateMatrix();
+            trunks.setMatrixAt(idx, _dummy.matrix);
+            _dummy.position.set(px, 2.0 * sc, pz);
+            _dummy.updateMatrix();
+            lows.setMatrixAt(idx, _dummy.matrix);
+            _dummy.position.set(px, 3.05 * sc, pz);
+            _dummy.updateMatrix();
+            caps.setMatrixAt(idx, _dummy.matrix);
+          });
+          trunks.computeBoundingSphere();
+          lows.computeBoundingSphere();
+          caps.computeBoundingSphere();
+          courseGroup.add(trunks, lows, caps);
+          dynamicDisposables.push(trunkGeo, trunkMat, spruceGeo, spruceMat, capGeo, capMat);
+        }
+
+        // Snow summit pedestal under goal tile
+        const snowGoalMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+        const goalPos = tileToWorld(activeCourse.tiles[activeCourse.goalTileId], activeCourse.id);
+        const goalPed = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 5.4, 2.1, 16), snowGoalMat);
+        goalPed.position.set(goalPos.x, 0.88, goalPos.z);
+        courseGroup.add(goalPed);
+        dynamicDisposables.push(snowGoalMat, goalPed.geometry);
       }
 
       // ----- Wide Road Planks, Arched Taiko Skybridge & Senbon Torii -----
@@ -1534,17 +2011,19 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       rotSpeed: 1.5 + (i % 4) * 0.65,
       scale: 0.72 + (i % 4) * 0.24,
     }));
-    const ambientColorEdoA = new THREE.Color(0xf9a8d4);
-    const ambientColorEdoB = new THREE.Color(0xfce7f3);
-    const ambientColorEnnA = new THREE.Color(0xfacc15);
-    const ambientColorEnnB = new THREE.Color(0xf97316);
+    const ambientThemes: Record<string, [THREE.Color, THREE.Color]> = {
+      standard: [new THREE.Color(0xf9a8d4), new THREE.Color(0xfce7f3)],
+      short: [new THREE.Color(0xfacc15), new THREE.Color(0xf97316)],
+      ocean: [new THREE.Color(0x67e8f9), new THREE.Color(0xe0f2fe)],
+      volcano: [new THREE.Color(0xf97316), new THREE.Color(0xfacc15)],
+      cloud: [new THREE.Color(0xfef08a), new THREE.Color(0xc4b5fd)],
+      snow: [new THREE.Color(0xffffff), new THREE.Color(0xdbeafe)],
+    };
     let lastAmbientCourseId = '';
     const applyAmbientTheme = (courseId: string) => {
       if (lastAmbientCourseId === courseId) return;
       lastAmbientCourseId = courseId;
-      const isEdo = courseId === 'standard';
-      const cA = isEdo ? ambientColorEdoA : ambientColorEnnA;
-      const cB = isEdo ? ambientColorEdoB : ambientColorEnnB;
+      const [cA, cB] = ambientThemes[courseId] ?? ambientThemes.short;
       for (let i = 0; i < AMBIENT_COUNT; i++) {
         ambientMesh.setColorAt(i, i % 2 === 0 ? cA : cB);
       }
@@ -1769,19 +2248,25 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       foamRing.scale.set(1.08 * foamPulse, 0.72 * foamPulse, 1);
 
       applyAmbientTheme(curCourse.id);
-      const isEdoCourse = curCourse.id === 'standard';
+      const isFallingCourse = curCourse.id === 'standard' || curCourse.id === 'snow';
+      const isSnowCourse = curCourse.id === 'snow';
+      const isVolcanoCourse = curCourse.id === 'volcano';
       for (let i = 0; i < AMBIENT_COUNT; i++) {
         const m = ambientMotes[i];
-        if (isEdoCourse) {
-          m.y -= m.speedY * dt * 1.35;
+        if (isFallingCourse) {
+          m.y -= m.speedY * dt * (isSnowCourse ? 1.65 : 1.35);
           if (m.y < 0.25) m.y = 17.5 + (i % 5);
-          const swayX = Math.sin(elapsed * 1.1 + m.driftPhase) * 1.8;
+          const swayX = Math.sin(elapsed * (isSnowCourse ? 0.85 : 1.1) + m.driftPhase) * (isSnowCourse ? 1.2 : 1.8);
           const swayZ = Math.cos(elapsed * 0.9 + m.driftPhase) * 1.4;
           _dummy.position.set(m.x + swayX, m.y, m.z + swayZ);
           _dummy.rotation.set(elapsed * m.rotSpeed, elapsed * 0.8 + m.driftPhase, elapsed * 1.2);
-          _dummy.scale.set(m.scale, m.scale * 0.72, m.scale);
+          _dummy.scale.set(
+            m.scale * (isSnowCourse ? 0.85 : 1),
+            m.scale * (isSnowCourse ? 0.85 : 0.72),
+            m.scale,
+          );
         } else {
-          m.y += m.speedY * dt * 0.95;
+          m.y += m.speedY * dt * (isVolcanoCourse ? 1.55 : 0.95);
           if (m.y > 16.5) m.y = 0.6 + (i % 3);
           const swayX = Math.sin(elapsed * 0.85 + m.driftPhase) * 1.1;
           const swayZ = Math.cos(elapsed * 0.75 + m.driftPhase) * 1.1;
@@ -1822,6 +2307,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       if (animatedLandmarks.floatRing) {
         animatedLandmarks.floatRing.position.y = 0.42 + Math.sin(elapsed * 2.2) * 0.08;
         animatedLandmarks.floatRing.rotation.z = elapsed * 0.3;
+      }
+
+      for (const pivot of animatedLandmarks.windmillBlades) {
+        pivot.rotation.z = -elapsed * 0.85;
       }
 
       for (const puff of animatedLandmarks.steamPuffs) {

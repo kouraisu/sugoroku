@@ -3,6 +3,7 @@ import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import { Check, Copy, Globe, LogIn, LogOut, Play, Users, X } from 'lucide-react';
 import {
   BOARD_COURSES,
+  BOARD_COURSE_ORDER,
   CHARACTERS,
   CHARACTER_ORDER,
   CPU_DIFFICULTY_META,
@@ -288,22 +289,34 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
               <div className="text-xs font-black text-[#0284C7]">
                 対戦ルール {isHost ? '（ホスト設定）' : '（ホストが変更）'}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(['short', 'standard'] as BoardCourseId[]).map((cid) => (
-                  <button
-                    key={cid}
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => updateLobbySettings(activeRoom.roomId, { courseId: cid })}
-                    className={`rounded-lg border px-2 py-1.5 text-xs font-black ${
-                      activeRoom.courseId === cid
-                        ? 'border-[#0EA5E9] bg-[#E0F2FE] text-[#0369A1]'
-                        : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]'
-                    } disabled:cursor-default`}
-                  >
-                    {BOARD_COURSES[cid].name}
-                  </button>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {BOARD_COURSE_ORDER.map((cid) => {
+                  const c = BOARD_COURSES[cid];
+                  const active = activeRoom.courseId === cid;
+                  const accent = c.accentHex ?? '#0EA5E9';
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      disabled={!isHost}
+                      title={c.gimmickSummary ?? c.subtitle}
+                      onClick={() => updateLobbySettings(activeRoom.roomId, { courseId: cid })}
+                      className={`rounded-lg border px-2 py-1.5 text-left ${
+                        active
+                          ? 'bg-[#E0F2FE] text-[#0369A1]'
+                          : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]'
+                      } disabled:cursor-default`}
+                      style={active ? { borderColor: accent } : undefined}
+                    >
+                      <div className="text-[11px] font-black leading-tight text-[#0F172A] truncate">
+                        {c.name}
+                      </div>
+                      <div className="text-[9px] font-bold leading-tight truncate" style={{ color: accent }}>
+                        {c.gimmickTag ?? '標準バランス'}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="grid grid-cols-3 gap-1">

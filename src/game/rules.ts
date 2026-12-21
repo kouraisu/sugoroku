@@ -1,6 +1,7 @@
 import { ITEMS, MINIGAME_CATALOG } from './boardData';
 import {
   BoardCourse,
+  BoardCourseId,
   BoardTile,
   CpuDifficulty,
   DuelStake,
@@ -193,6 +194,218 @@ export function generateFestivalEvent(rng: () => number = Math.random): EventOut
   return pool[Math.floor(rng() * pool.length)];
 }
 
+/**
+ * Unique stage gimmick: extra step bonus & instant coin bonus from dice roll.
+ */
+export function getCourseDiceEffect(
+  courseId: BoardCourseId,
+  diceValues: number[],
+): { extraSteps: number; coinBonus: number; label: string | null } {
+  const sum = diceValues.reduce((a, b) => a + b, 0);
+  if (courseId === 'cloud') {
+    return { extraSteps: 1, coinBonus: 0, label: '追い風 +1マス！' };
+  }
+  if (courseId === 'snow' && sum > 0 && sum % 2 === 0) {
+    return { extraSteps: 1, coinBonus: 0, label: '氷滑走 +1マス！' };
+  }
+  if (courseId === 'ocean' && diceValues.includes(1)) {
+    return { extraSteps: 2, coinBonus: 0, label: '海流ブースト +2マス！' };
+  }
+  if (courseId === 'volcano' && diceValues.includes(6)) {
+    return { extraSteps: 0, coinBonus: 12, label: '噴火フィーバー +12枚！' };
+  }
+  return { extraSteps: 0, coinBonus: 0, label: null };
+}
+
+export function applyCoursePlusGain(courseId: BoardCourseId, rawGain: number): number {
+  if (courseId === 'ocean') return Math.round(rawGain * 1.5);
+  return rawGain;
+}
+
+export function applyCourseMinusLoss(courseId: BoardCourseId, rawLoss: number): number {
+  if (courseId === 'volcano') return Math.round(rawLoss * 1.25);
+  return rawLoss;
+}
+
+export function getCourseShieldCounterBonus(courseId: BoardCourseId): number {
+  return courseId === 'volcano' ? 15 : 0;
+}
+
+export function getCourseOnsenCoinBonus(courseId: BoardCourseId): number {
+  return courseId === 'snow' ? 10 : 0;
+}
+
+export function generateCourseEvent(
+  courseId: BoardCourseId,
+  rng: () => number = Math.random,
+): EventOutcome {
+  if (courseId === 'ocean') {
+    const pool: EventOutcome[] = [
+      {
+        title: '大間の本マグロ一本釣り！',
+        description: '大トロが競りで高騰！大量の漁港コインを獲得！',
+        coinDelta: 35,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '竜宮城からの玉手箱！',
+        description: '中からきらめく幸運のスター(★)が飛び出した！',
+        coinDelta: 10,
+        starDelta: 1,
+        moveDelta: 0,
+      },
+      {
+        title: 'イセエビ大漁まつり！',
+        description: '海の幸を味わって元気いっぱい2マス前進！',
+        coinDelta: 18,
+        starDelta: 0,
+        moveDelta: 2,
+      },
+      {
+        title: '巨大タコの墨アタック！',
+        description: '視界が真っ黒に…網の修理代で少しコイン減少。',
+        coinDelta: -12,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: 'ウニ＆イクラ丼のごちそう！',
+        description: '潮風の中でお宝アイテムを拾った！',
+        coinDelta: 12,
+        starDelta: 0,
+        moveDelta: 0,
+        grantItem: pickRandomItem(rng),
+      },
+    ];
+    return pool[Math.floor(rng() * pool.length)];
+  }
+  if (courseId === 'volcano') {
+    const pool: EventOutcome[] = [
+      {
+        title: 'マグマの黄金脈を発見！',
+        description: '命がけの採掘が大成功！莫大なコインを獲得！',
+        coinDelta: 40,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '突発・地獄の熱風バースト！',
+        description: '熱い灰が吹き付けて大ダメージ…コイン減少！',
+        coinDelta: -22,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '赤鬼の取引チャンス！',
+        description: '命の厄除けお守りとコインを手に入れた！',
+        coinDelta: 10,
+        starDelta: 0,
+        moveDelta: 0,
+        grantItem: 'omamori',
+      },
+      {
+        title: '噴気ジェットで急上昇！',
+        description: '蒸気に吹き上げられて一気に3マス前進！',
+        coinDelta: 0,
+        starDelta: 0,
+        moveDelta: 3,
+      },
+      {
+        title: '溶岩洞窟の落とし物！',
+        description: '奇跡的にスター(★)の欠片が揃った！',
+        coinDelta: 0,
+        starDelta: 1,
+        moveDelta: 0,
+      },
+    ];
+    return pool[Math.floor(rng() * pool.length)];
+  }
+  if (courseId === 'cloud') {
+    const pool: EventOutcome[] = [
+      {
+        title: '虹の妖精の祝福！',
+        description: '七色の光を浴びてスター(★)を1つ授かった！',
+        coinDelta: 0,
+        starDelta: 1,
+        moveDelta: 0,
+      },
+      {
+        title: '巨大ジェット気流に乗った！',
+        description: '雲のハイウェイを一気に3マス大ジャンプ！',
+        coinDelta: 10,
+        starDelta: 0,
+        moveDelta: 3,
+      },
+      {
+        title: '星屑の宝箱が降ってきた！',
+        description: 'ふわふわの雲の上でアイテムを拾った！',
+        coinDelta: 12,
+        starDelta: 0,
+        moveDelta: 0,
+        grantItem: pickRandomItem(rng),
+      },
+      {
+        title: '気球カフェの雲マシュマロ',
+        description: 'お小遣いを使って一休み…少しコイン減少。',
+        coinDelta: -10,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '黄金の雲からコイン雨！',
+        description: '空から降るコインをキャッチ！',
+        coinDelta: 28,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+    ];
+    return pool[Math.floor(rng() * pool.length)];
+  }
+  if (courseId === 'snow') {
+    const pool: EventOutcome[] = [
+      {
+        title: 'オーロラの奇跡！',
+        description: '夜空の光のカーテンからスター(★)が舞い降りた！',
+        coinDelta: 0,
+        starDelta: 1,
+        moveDelta: 0,
+      },
+      {
+        title: '氷のすべり台で一気に滑走！',
+        description: 'ゲレンデを爽快に滑り降りて3マス前進！',
+        coinDelta: 8,
+        starDelta: 0,
+        moveDelta: 3,
+      },
+      {
+        title: '雪だるまのサンタギフト！',
+        description: '雪の中に埋もれた便利アイテムを発見！',
+        coinDelta: 10,
+        starDelta: 0,
+        moveDelta: 0,
+        grantItem: pickRandomItem(rng),
+      },
+      {
+        title: '猛吹雪で山小屋に避難…',
+        description: '薪代とスープ代で少しコインを払った。',
+        coinDelta: -15,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+      {
+        title: '白銀のクリスタル発掘！',
+        description: '輝く氷の宝石を高値で買い取ってもらえた！',
+        coinDelta: 28,
+        starDelta: 0,
+        moveDelta: 0,
+      },
+    ];
+    return pool[Math.floor(rng() * pool.length)];
+  }
+  return generateFestivalEvent(rng);
+}
+
 export function generateLandmarkEvent(
   kind: 'onsen' | 'shrine' | 'castle',
   rng: () => number = Math.random,
@@ -307,7 +520,7 @@ export function pickRandomDuelMiniGame(
   rng: () => number = Math.random,
 ): MiniGameId {
   const candidates = MINIGAME_CATALOG.filter(
-    (m) => m.id !== 'balloon_pump' && m.id !== excludeId,
+    (m) => m.id !== 'balloon_pump' && !m.teamMode && m.id !== excludeId,
   );
   const chosen = candidates[Math.floor(rng() * candidates.length)];
   return chosen ? chosen.id : 'quick_draw';
@@ -504,6 +717,36 @@ export function getCpuMiniGameBand(
       easy: { min: 35, max: 80 },
       normal: { min: 85, max: 145 },
       hard: { min: 150, max: 225 },
+    },
+    team_tug_war: {
+      easy: { min: 25, max: 60 },
+      normal: { min: 55, max: 100 },
+      hard: { min: 85, max: 130 },
+    },
+    team_relay_mochi: {
+      easy: { min: 30, max: 70 },
+      normal: { min: 65, max: 120 },
+      hard: { min: 110, max: 185 },
+    },
+    team_coin_scramble: {
+      easy: { min: 35, max: 75 },
+      normal: { min: 70, max: 125 },
+      hard: { min: 115, max: 180 },
+    },
+    boss_cannon_dodge: {
+      easy: { min: 25, max: 65 },
+      normal: { min: 55, max: 110 },
+      hard: { min: 95, max: 165 },
+    },
+    boss_spotlight_hunt: {
+      easy: { min: 25, max: 70 },
+      normal: { min: 60, max: 115 },
+      hard: { min: 100, max: 175 },
+    },
+    boss_drum_freeze: {
+      easy: { min: 20, max: 60 },
+      normal: { min: 55, max: 105 },
+      hard: { min: 85, max: 145 },
     },
   };
   return bands[miniGameId][difficulty];

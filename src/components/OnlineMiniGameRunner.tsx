@@ -1,7 +1,7 @@
 import React from 'react';
 import { Award, Loader2 } from 'lucide-react';
 import { CHARACTERS, MINIGAME_CATALOG } from '../game/boardData';
-import { MiniGameId, MiniGameParticipantResult, PlayerState } from '../game/types';
+import { MiniGameId, MiniGameParticipantResult } from '../game/types';
 import { MiniGameScoreData, OnlineSeatPlayer } from '../firebase/onlineRoom';
 import { MiniGameModal } from './MiniGameModal';
 
@@ -26,7 +26,6 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
   const humanSeats = allPlayers.filter((p) => !p.isCpu && p.ownerUid);
 
   if (!submitted) {
-    const soloRoster: PlayerState[] = [{ ...myPlayer, isCpu: false }];
     const liveStatusBanner = (
       <div
         data-testid="online-live-status-bar"
@@ -63,12 +62,15 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
     return (
       <MiniGameModal
         miniGameId={miniGameId}
-        players={soloRoster}
+        players={allPlayers}
         isPracticeMode={false}
+        isOnlineMode={true}
+        onlineHumanPlayerId={myPlayer.id}
         cpuDifficulty="normal"
         topBanner={liveStatusBanner}
         onCompleteBoardMiniGame={(results: MiniGameParticipantResult[]) => {
-          onSubmitScore(results[0]?.score ?? 0);
+          const mine = results.find((r) => r.playerId === myPlayer.id);
+          onSubmitScore(mine?.score ?? results[0]?.score ?? 0);
         }}
         onClosePractice={() => {}}
       />

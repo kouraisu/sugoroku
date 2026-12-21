@@ -43,7 +43,7 @@ service cloud.firestore {
         && isValidRoomCode(data.roomId)
         && isValidId(data.hostId)
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
-        && data.courseId in ['short', 'standard']
+        && data.courseId in ['short', 'standard', 'ocean', 'volcano', 'cloud', 'snow']
         && data.winRule in ['star_goal', 'goal_race', 'star_target']
         && data.cpuDifficulty in ['easy', 'normal', 'hard']
         && data.status in ['waiting', 'playing', 'finished']

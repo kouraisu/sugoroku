@@ -27,7 +27,7 @@
         },
         "courseId": {
           "type": "string",
-          "enum": ["short", "standard"],
+          "enum": ["short", "standard", "ocean", "volcano", "cloud", "snow"],
           "description": "Selected board course."
         },
         "winRule": {

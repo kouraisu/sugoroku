@@ -17,6 +17,8 @@ import {
 } from './game/controlMode';
 import { ControlModeToggle } from './components/ControlModeToggle';
 import {
+  applyCourseMinusLoss,
+  applyCoursePlusGain,
   calculateFinalRankings,
   canBuyShopStar,
   chooseCpuBranchTarget,
@@ -24,8 +26,11 @@ import {
   chooseCpuPreRollItem,
   chooseCpuShopAction,
   createInitialPlayers,
-  generateFestivalEvent,
+  generateCourseEvent,
   generateLandmarkEvent,
+  getCourseDiceEffect,
+  getCourseOnsenCoinBonus,
+  getCourseShieldCounterBonus,
   getTileById,
   pickRandomDuelMiniGame,
   pickRandomItem,
@@ -207,6 +212,7 @@ export default function App() {
   const [activeMiniGame, setActiveMiniGame] = useState<{
     id: MiniGameId;
     isPractice: boolean;
+    sharedPractice?: boolean;
     duelConfig?: DuelConfig | null;
   } | null>(null);
   const [showCatalog, setShowCatalog] = useState<boolean>(false);
@@ -786,10 +792,12 @@ export default function App() {
       }
 
       if (tile.type === 'plus') {
-        const gain = tile.value ?? 10;
+        const rawGain = tile.value ?? 10;
+        const gain = applyCoursePlusGain(course.id, rawGain);
+        const isBonus = gain > rawGain;
         sound.playCoin();
-        emitFx('plus', actorIdx, 'ごほうびマス！', {
-          subtitle: actor.name,
+        emitFx('plus', actorIdx, isBonus ? '大漁ボーナス！' : 'ごほうびマス！', {
+          subtitle: isBonus ? `${actor.name} · 海ステージ1.5倍！` : actor.name,
           accent: '#10B981',
           valueText: `+${gain}`,
           durationMs: 1200,
@@ -798,32 +806,45 @@ export default function App() {
           idx === actorIdx ? { ...p, coins: p.coins + gain } : p,
         );
         setPlayers(updated);
-        setStatusMessage(`${actor.name} はごほうびマスで +${gain} コイン獲得！`);
+        setStatusMessage(
+          isBonus
+            ? `${actor.name} は大漁ボーナスで +${gain} コイン獲得！(通常+${rawGain})`
+            : `${actor.name} はごほうびマスで +${gain} コイン獲得！`,
+        );
         scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1050, actor.isCpu);
         return;
       }
 
       if (tile.type === 'minus') {
-        const loss = tile.value ?? 10;
+        const rawLoss = tile.value ?? 10;
+        const loss = applyCourseMinusLoss(course.id, rawLoss);
         if (actor.shielded) {
+          const counterBonus = getCourseShieldCounterBonus(course.id);
           sound.playSuccess();
-          emitFx('shield', actorIdx, '厄除け成功！', {
-            subtitle: `${actor.name} はお守りで防いだ！`,
+          emitFx('shield', actorIdx, counterBonus > 0 ? '逆転カウンター！' : '厄除け成功！', {
+            subtitle:
+              counterBonus > 0
+                ? `${actor.name} は火山でお守り逆転 +${counterBonus}枚！`
+                : `${actor.name} はお守りで防いだ！`,
             accent: '#14B8A6',
-            valueText: 'GUARD',
+            valueText: counterBonus > 0 ? `+${counterBonus}` : 'GUARD',
             durationMs: 1250,
           });
           const updated = currentPlayers.map((p, idx) =>
-            idx === actorIdx ? { ...p, shielded: false } : p,
+            idx === actorIdx ? { ...p, shielded: false, coins: p.coins + counterBonus } : p,
           );
           setPlayers(updated);
-          setStatusMessage(`${actor.name} は厄除けお守りでマイナスを防いだ！`);
+          setStatusMessage(
+            counterBonus > 0
+              ? `${actor.name} はお守りで地獄ダメージを弾き返し +${counterBonus} コイン！`
+              : `${actor.name} は厄除けお守りでマイナスを防いだ！`,
+          );
           scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1050, actor.isCpu);
           return;
         }
         sound.playMinus();
-        emitFx('minus', actorIdx, 'ハプニング！', {
-          subtitle: actor.name,
+        emitFx('minus', actorIdx, course.id === 'volcano' ? '灼熱ダメージ！' : 'ハプニング！', {
+          subtitle: course.id === 'volcano' ? `${actor.name} · 火山1.25倍被害` : actor.name,
           accent: '#EF4444',
           valueText: `-${loss}`,
           durationMs: 1200,
@@ -832,7 +853,11 @@ export default function App() {
           idx === actorIdx ? { ...p, coins: Math.max(0, p.coins - loss) } : p,
         );
         setPlayers(updated);
-        setStatusMessage(`${actor.name} はハプニングで -${loss} コイン失った…`);
+        setStatusMessage(
+          course.id === 'volcano'
+            ? `${actor.name} は火山ハプニングで -${loss} コイン失った…(通常-${rawLoss})`
+            : `${actor.name} はハプニングで -${loss} コイン失った…`,
+        );
         scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1050, actor.isCpu);
         return;
       }
@@ -936,7 +961,7 @@ export default function App() {
 
       if (tile.type === 'event') {
         sound.playEventFlourish();
-        const outcome = generateFestivalEvent();
+        const outcome = generateCourseEvent(course.id);
         emitFx('event', actorIdx, outcome.title, {
           subtitle: actor.name,
           accent: '#EC4899',
@@ -970,7 +995,16 @@ export default function App() {
 
       if (tile.type === 'onsen' || tile.type === 'shrine' || tile.type === 'castle') {
         sound.playEventFlourish();
-        const outcome = generateLandmarkEvent(tile.type);
+        const baseOutcome = generateLandmarkEvent(tile.type);
+        const onsenBonus = tile.type === 'onsen' ? getCourseOnsenCoinBonus(course.id) : 0;
+        const outcome =
+          onsenBonus > 0
+            ? {
+                ...baseOutcome,
+                coinDelta: baseOutcome.coinDelta + onsenBonus,
+                description: `${baseOutcome.description}（雪見露天ボーナス +${onsenBonus}枚！）`,
+              }
+            : baseOutcome;
         const accentMap = {
           onsen: '#0891B2',
           shrine: '#B91C1C',
@@ -1195,31 +1229,46 @@ export default function App() {
 
     scheduleTimer(() => {
       const rolled = rollDiceForPlayer(actor);
+      const stageEffect = getCourseDiceEffect(course.id, rolled.dice);
+      const finalBonus = rolled.bonus + stageEffect.extraSteps;
+      const finalTotal = rolled.total + stageEffect.extraSteps;
       setDiceValues(rolled.dice);
-      setDiceBonus(rolled.bonus);
+      setDiceBonus(finalBonus);
       const clearedPlayers = players.map((p, idx) =>
         idx === currentPlayerIndex
-          ? { ...p, activeDoubleDice: false, activePowerBonus: 0 }
+          ? {
+              ...p,
+              coins: p.coins + stageEffect.coinBonus,
+              activeDoubleDice: false,
+              activePowerBonus: 0,
+            }
           : p,
       );
       setPlayers(clearedPlayers);
-      const isHighRoll = rolled.dice.length > 1 ? rolled.total >= 10 : rolled.total >= 5;
-      sound.playDiceResult(isHighRoll);
+      const isHighRoll = rolled.dice.length > 1 ? finalTotal >= 10 : finalTotal >= 5;
+      sound.playDiceResult(isHighRoll || Boolean(stageEffect.label));
+      const subParts: string[] = [];
+      if (rolled.bonus > 0) subParts.push(`アイテム+${rolled.bonus}`);
+      if (stageEffect.label) subParts.push(stageEffect.label);
       emitFx(
         'roll_result',
         currentPlayerIndex,
-        isHighRoll ? '大当たり！' : `${actor.name} の出目`,
+        stageEffect.label ? stageEffect.label : isHighRoll ? '大当たり！' : `${actor.name} の出目`,
         {
-          subtitle: rolled.bonus > 0 ? `サイコロ＋ボーナス${rolled.bonus}` : undefined,
+          subtitle: subParts.length > 0 ? subParts.join(' · ') : undefined,
           accent: CHARACTERS[actor.characterId].color,
-          valueText: `${rolled.total}`,
-          durationMs: 1100,
+          valueText: `${finalTotal}`,
+          durationMs: 1150,
         },
       );
-      setStatusMessage(`${actor.name} の出目は ${rolled.total}！`);
-      animateStepSequence(actor.tileId, rolled.total, clearedPlayers, currentPlayerIndex);
+      setStatusMessage(
+        stageEffect.label
+          ? `${actor.name} の出目は ${finalTotal}！（${stageEffect.label}）`
+          : `${actor.name} の出目は ${finalTotal}！`,
+      );
+      animateStepSequence(actor.tileId, finalTotal, clearedPlayers, currentPlayerIndex);
     }, rollMs);
-  }, [animateStepSequence, cpuDelay, currentPlayerIndex, emitFx, isMyOnlineTurn, isOnlineMatch, phase, players, scheduleTimer, screenState]);
+  }, [animateStepSequence, course.id, cpuDelay, currentPlayerIndex, emitFx, isMyOnlineTurn, isOnlineMatch, phase, players, scheduleTimer, screenState]);
 
   // CPU Turn Auto-Trigger (uses pre-roll items according to cpuDifficulty; host drives online CPUs)
   useEffect(() => {
@@ -1661,6 +1710,7 @@ export default function App() {
             winRule={winRule}
             cpuDifficulty={cpuDifficulty}
             cpuSpeed={cpuSpeed}
+            hideCpuSpeed={isOnlineMatch}
             players={players}
             currentPlayerIndex={currentPlayerIndex}
             turnNumber={turnNumber}
@@ -1725,6 +1775,7 @@ export default function App() {
           miniGameId={activeMiniGame.id}
           players={players}
           isPracticeMode={activeMiniGame.isPractice}
+          forceSharedPractice={Boolean(activeMiniGame.sharedPractice)}
           cpuDifficulty={cpuDifficulty}
           duelConfig={activeMiniGame.duelConfig ?? null}
           onCompleteBoardMiniGame={handleCompleteBoardMiniGame}
@@ -1797,9 +1848,9 @@ export default function App() {
       {/* Mini-Game Catalog / Practice Modal */}
       {showCatalog && !activeMiniGame && (
         <MiniGameCatalogModal
-          onSelectMiniGame={(id) => {
+          onSelectMiniGame={(id, shared) => {
             setShowCatalog(false);
-            setActiveMiniGame({ id, isPractice: true });
+            setActiveMiniGame({ id, isPractice: true, sharedPractice: Boolean(shared) });
           }}
           onClose={() => setShowCatalog(false)}
         />

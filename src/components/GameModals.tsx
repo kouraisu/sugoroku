@@ -11,6 +11,7 @@ import {
 import { CHARACTER_AVATARS } from '../game/assets';
 import { getMobileControlsHint, useControlMode } from '../game/controlMode';
 import { ControlModeToggle } from './ControlModeToggle';
+import { isSequentialIndividualGame, isSharedMultiplayerGame } from './minigames/shared/sharedTypes';
 import { STAR_SHOP_PRICE } from '../game/rules';
 import {
   BoardTile,
@@ -453,10 +454,13 @@ export const VictoryModal: React.FC<{
 };
 
 export const MiniGameCatalogModal: React.FC<{
-  onSelectMiniGame: (id: MiniGameId) => void;
+  onSelectMiniGame: (id: MiniGameId, shared?: boolean) => void;
   onClose: () => void;
 }> = ({ onSelectMiniGame, onClose }) => {
   const { isMobileMode } = useControlMode();
+  const [practiceShared, setPracticeShared] = React.useState(true);
+  const [teamFilter, setTeamFilter] = React.useState<'all' | 'team'>('all');
+  const visibleGames = teamFilter === 'team' ? MINIGAME_CATALOG.filter((m) => Boolean(m.teamMode)) : MINIGAME_CATALOG;
   return (
   <div
     role="dialog"
@@ -465,35 +469,111 @@ export const MiniGameCatalogModal: React.FC<{
     className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
   >
     <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-2xl">
-      <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#1F2421]/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1F2421]/10">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4E89]">
             <Award className="h-4 w-4" />
-            <span>全16種類収録 · いつでも練習プレイ可能</span>
+            <span>全{MINIGAME_CATALOG.length}種類収録（2vs2・1vs3あり）· いつでも練習プレイ可能</span>
           </div>
           <h2 className="font-display text-2xl font-black text-[#1F2421]">ミニゲーム図鑑</h2>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="ミニゲーム図鑑を閉じる"
-          className="rounded-lg border border-[#1F2421]/15 bg-white p-2 text-[#1F2421] hover:bg-[#F2ECE0]"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="種別フィルタ"
+            className="inline-flex items-center rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] p-0.5"
+          >
+            <button
+              type="button"
+              data-testid="catalog-filter-all"
+              onClick={() => setTeamFilter('all')}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-black transition-colors cursor-pointer ${
+                teamFilter === 'all' ? 'bg-[#DC2626] text-white shadow-sm' : 'text-[#DC2626] hover:bg-white'
+              }`}
+            >
+              すべて ({MINIGAME_CATALOG.length})
+            </button>
+            <button
+              type="button"
+              data-testid="catalog-filter-team"
+              onClick={() => setTeamFilter('team')}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-black transition-colors cursor-pointer ${
+                teamFilter === 'team' ? 'bg-[#DC2626] text-white shadow-sm' : 'text-[#DC2626] hover:bg-white'
+              }`}
+            >
+              2vs2・1vs3 (6)
+            </button>
+          </div>
+          <div
+            role="group"
+            aria-label="練習モード切替"
+            className="inline-flex items-center rounded-xl border border-[#0EA5E9]/35 bg-[#F0F9FF] p-0.5"
+          >
+            <button
+              type="button"
+              data-testid="catalog-mode-shared"
+              onClick={() => setPracticeShared(true)}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-black transition-colors cursor-pointer ${
+                practiceShared ? 'bg-[#0284C7] text-white shadow-sm' : 'text-[#0284C7] hover:bg-white'
+              }`}
+            >
+              全員参加バトル
+            </button>
+            <button
+              type="button"
+              data-testid="catalog-mode-solo"
+              onClick={() => setPracticeShared(false)}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-black transition-colors cursor-pointer ${
+                !practiceShared ? 'bg-[#0284C7] text-white shadow-sm' : 'text-[#0284C7] hover:bg-white'
+              }`}
+            >
+              個人練習
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="ミニゲーム図鑑を閉じる"
+            className="rounded-lg border border-[#1F2421]/15 bg-white p-2 text-[#1F2421] hover:bg-[#F2ECE0]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1">
-        {MINIGAME_CATALOG.map((mg, idx) => (
+        {visibleGames.map((mg, idx) => (
           <button
             key={mg.id}
             type="button"
-            onClick={() => onSelectMiniGame(mg.id)}
+            onClick={() => onSelectMiniGame(mg.id, Boolean(mg.teamMode) || (practiceShared && isSharedMultiplayerGame(mg.id)))}
             className="text-left rounded-xl border border-[#1F2421]/15 bg-white p-4 transition-all hover:border-[#D9381E] hover:bg-[#FEF2EE] group"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#57605A]">
                 {String(idx + 1).padStart(2, '0')}. {mg.category} · {mg.durationLabel}
+                {mg.teamMode ? (
+                  <span
+                    className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-black ${
+                      mg.teamMode === '2v2'
+                        ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                        : 'bg-[#EDE9FE] text-[#6D28D9]'
+                    }`}
+                  >
+                    {mg.teamMode === '2v2' ? '2 vs 2' : '1 vs 3'}
+                  </span>
+                ) : isSequentialIndividualGame(mg.id) ? (
+                  <span className="ml-1.5 rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-black text-[#B45309]">
+                    順番に個人戦
+                  </span>
+                ) : (
+                  practiceShared &&
+                  isSharedMultiplayerGame(mg.id) && (
+                    <span className="ml-1.5 rounded bg-[#E0F2FE] px-1.5 py-0.5 text-[10px] font-black text-[#0284C7]">
+                      全員参加
+                    </span>
+                  )
+                )}
               </span>
               <span className="text-xs font-black text-[#D9381E] group-hover:underline whitespace-nowrap">
                 遊ぶ →

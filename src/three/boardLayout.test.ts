@@ -50,6 +50,13 @@ test('course-specific elevations raise Edo skybridge arch, shrine cliff, and goa
   assert.ok(edoGoal.y > edoStart.y + 1.5);
   assert.ok(bridgePeak.y > bridgeEdge.y, 'Skybridge center should arch higher than its ends');
   assert.ok(shrineCliff.y > edoStart.y + 1.2, 'Shrine cliff shortcut should sit elevated above base');
+
+  for (const id of ['ocean', 'volcano', 'cloud', 'snow'] as const) {
+    const c = BOARD_COURSES[id];
+    const s = tileToWorld(c.tiles[0], id);
+    const g = tileToWorld(c.tiles[c.goalTileId], id);
+    assert.ok(g.y > s.y + 1.0, `Expected ${id} goal to sit elevated above start`);
+  }
 });
 
 test('getPawnSlotOffset separates multiple pawns cleanly on shared tiles', () => {

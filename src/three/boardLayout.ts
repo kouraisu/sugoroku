@@ -10,13 +10,18 @@ export interface WorldPoint {
 }
 
 export function isSkybridgeTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
-  if (courseId === 'short') return false;
-  return tile.id >= 47 && tile.id <= 52;
+  if (courseId === 'standard') return tile.id >= 47 && tile.id <= 52;
+  if (courseId === 'ocean') return tile.id >= 40 && tile.id <= 45;
+  if (courseId === 'volcano') return tile.id >= 39 && tile.id <= 44;
+  if (courseId === 'cloud') return tile.id >= 38 && tile.id <= 42;
+  if (courseId === 'snow') return tile.id >= 41 && tile.id <= 46;
+  return false;
 }
 
 export function isShrineCliffTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
-  if (courseId === 'short') return false;
-  return tile.id >= 53 && tile.id <= 58;
+  if (courseId === 'standard') return tile.id >= 53 && tile.id <= 58;
+  if (courseId === 'ocean') return tile.id >= 46 && tile.id <= 50;
+  return false;
 }
 
 export function isElevatedBridgeTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
@@ -24,21 +29,29 @@ export function isElevatedBridgeTile(tile: BoardTile, courseId?: BoardCourseId):
 }
 
 export function isNorthernTerraceTile(tile: BoardTile, courseId?: BoardCourseId): boolean {
-  if (courseId === 'short') {
-    return tile.id >= 26 && tile.id <= 34;
-  }
+  if (courseId === 'short') return tile.id >= 26 && tile.id <= 34;
+  if (courseId === 'ocean') return (tile.id >= 27 && tile.id <= 39) || tile.id === 51;
+  if (courseId === 'volcano') return (tile.id >= 25 && tile.id <= 38) || tile.id === 45;
+  if (courseId === 'cloud') return (tile.id >= 23 && tile.id <= 37) || tile.id === 43;
+  if (courseId === 'snow') return (tile.id >= 25 && tile.id <= 40) || tile.id === 47;
   return (tile.id >= 27 && tile.id <= 46) || tile.id === 59;
 }
 
 /**
  * Converts a board tile's 0..100 percentage coordinates into 3D island world coordinates.
- * Gives both courses genuine multi-tier 3D height:
- * - Skybridge shortcut (47..52) arcs cleanly above the southern lagoon/valley.
- * - Shrine cliff shortcut (53..58) climbs along an elevated stone cliff terrace.
- * - Northern ridges sit on raised castle/resort plateaus with the Goal on the grand summit.
+ * Gives every course genuine multi-tier 3D height:
+ * - Skybridge/shortcut branches arc gracefully above the lower arena.
+ * - Northern ridges sit on raised plateaus with the Goal on the grand summit.
  */
 export function getTileElevation(tile: BoardTile, courseId?: BoardCourseId): number {
-  if (tile.type === 'goal') return courseId === 'short' ? 1.55 : 2.15;
+  if (tile.type === 'goal') {
+    if (courseId === 'short') return 1.55;
+    if (courseId === 'cloud') return 2.35;
+    if (courseId === 'snow') return 2.25;
+    if (courseId === 'volcano') return 2.2;
+    if (courseId === 'ocean') return 1.85;
+    return 2.15;
+  }
 
   if (courseId === 'short') {
     if (tile.id >= 26 && tile.id <= 33) return 0.78;
@@ -46,6 +59,49 @@ export function getTileElevation(tile: BoardTile, courseId?: BoardCourseId): num
     if (tile.type === 'warp') return 0.38;
     if (tile.type === 'duel') return 0.32;
     return 0.14;
+  }
+
+  if (courseId === 'ocean') {
+    if (isSkybridgeTile(tile, courseId)) {
+      const archT = (tile.id - 40) / 5;
+      return 1.05 + Math.sin(archT * Math.PI) * 0.95;
+    }
+    if (isShrineCliffTile(tile, courseId)) return 1.45;
+    if (tile.id >= 27 && tile.id <= 39) return tile.id >= 37 ? 1.35 : 0.85;
+    if (tile.id >= 14 && tile.id <= 24) return 0.35;
+    if (tile.type === 'warp') return 0.36;
+    return 0.14;
+  }
+
+  if (courseId === 'volcano') {
+    if (isSkybridgeTile(tile, courseId)) {
+      const archT = (tile.id - 39) / 5;
+      return 1.25 + Math.sin(archT * Math.PI) * 1.1;
+    }
+    if (tile.id >= 25 && tile.id <= 38) return tile.id >= 35 ? 1.75 : 1.18;
+    if (tile.id >= 13 && tile.id <= 23) return 0.52;
+    if (tile.type === 'warp') return 0.42;
+    return 0.14;
+  }
+
+  if (courseId === 'cloud') {
+    if (isSkybridgeTile(tile, courseId)) {
+      const archT = (tile.id - 38) / 4;
+      return 1.45 + Math.sin(archT * Math.PI) * 1.25;
+    }
+    if (tile.id >= 23 && tile.id <= 37) return tile.id >= 32 ? 1.85 : 1.25;
+    if (tile.id >= 14 && tile.id <= 22) return 0.65;
+    return 0.25 + Math.sin(tile.id * 0.45) * 0.12;
+  }
+
+  if (courseId === 'snow') {
+    if (isSkybridgeTile(tile, courseId)) {
+      const archT = (tile.id - 41) / 5;
+      return 0.75 + Math.sin(archT * Math.PI) * 0.75;
+    }
+    if (tile.id >= 25 && tile.id <= 40) return tile.id >= 35 ? 1.82 : 1.22;
+    if (tile.id >= 14 && tile.id <= 23) return 0.55;
+    return 0.16;
   }
 
   // Standard: 2大分岐！大江戸リゾート島

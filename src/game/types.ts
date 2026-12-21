@@ -52,7 +52,13 @@ export type MiniGameId =
   | 'festival_shoot'
   | 'rope_jump'
   | 'goldfish_scoop'
-  | 'whack_tanuki';
+  | 'whack_tanuki'
+  | 'team_tug_war'
+  | 'team_relay_mochi'
+  | 'team_coin_scramble'
+  | 'boss_cannon_dodge'
+  | 'boss_spotlight_hunt'
+  | 'boss_drum_freeze';
 
 export type DuelStake = 'coins_20' | 'coins_30' | 'star_1';
 
@@ -63,7 +69,7 @@ export interface DuelConfig {
   miniGameId: MiniGameId;
 }
 
-export type BoardCourseId = 'short' | 'standard';
+export type BoardCourseId = 'short' | 'standard' | 'ocean' | 'volcano' | 'cloud' | 'snow';
 
 export type WinRuleMode = 'star_goal' | 'goal_race' | 'star_target';
 
@@ -95,6 +101,9 @@ export interface BoardCourse {
   id: BoardCourseId;
   name: string;
   subtitle: string;
+  gimmickTag?: string;
+  gimmickSummary?: string;
+  accentHex?: string;
   tiles: BoardTile[];
   goalTileId: number;
 }
@@ -116,6 +125,7 @@ export interface MiniGameMeta {
   durationLabel: string;
   scoreUnit: string;
   higherIsBetter: boolean;
+  teamMode?: '2v2' | '1v3';
 }
 
 export interface PlayerConfig {

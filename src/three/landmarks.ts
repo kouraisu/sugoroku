@@ -19,6 +19,31 @@ export function createSkyDome(courseId: BoardCourseId): THREE.Mesh {
     grad.addColorStop(0.56, '#E0F7FF');
     grad.addColorStop(0.66, '#BAE6FD');
     grad.addColorStop(1.0, '#0EA5E9');
+  } else if (courseId === 'ocean') {
+    grad.addColorStop(0.0, '#0369A1');
+    grad.addColorStop(0.36, '#0EA5E9');
+    grad.addColorStop(0.56, '#CCFBF1');
+    grad.addColorStop(0.68, '#67E8F9');
+    grad.addColorStop(1.0, '#0284C7');
+  } else if (courseId === 'volcano') {
+    grad.addColorStop(0.0, '#1C0D12');
+    grad.addColorStop(0.32, '#581C1C');
+    grad.addColorStop(0.52, '#DC2626');
+    grad.addColorStop(0.62, '#F97316');
+    grad.addColorStop(0.76, '#7C2D12');
+    grad.addColorStop(1.0, '#1E110E');
+  } else if (courseId === 'cloud') {
+    grad.addColorStop(0.0, '#6366F1');
+    grad.addColorStop(0.32, '#A5B4FC');
+    grad.addColorStop(0.52, '#FDE68A');
+    grad.addColorStop(0.65, '#FDF2F8');
+    grad.addColorStop(1.0, '#BAE6FD');
+  } else if (courseId === 'snow') {
+    grad.addColorStop(0.0, '#1E3A8A');
+    grad.addColorStop(0.35, '#60A5FA');
+    grad.addColorStop(0.56, '#EFF6FF');
+    grad.addColorStop(0.7, '#DBEAFE');
+    grad.addColorStop(1.0, '#93C5FD');
   } else {
     grad.addColorStop(0.0, '#1D6FA5');
     grad.addColorStop(0.36, '#67B7DC');
@@ -1035,4 +1060,269 @@ export function createGoalBeaconGroup(): THREE.Group {
   group.add(beam);
   return group;
 }
+
+/**
+ * Composite leaping giant seafood fish (鯛 / マグロ) sculpture for 大海原！魚介パラダイス.
+ */
+export function createGiantSeafoodFishGroup(colorHex = 0xef4444): THREE.Group {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    roughness: 0.25,
+    metalness: 0.25,
+  });
+  const bellyMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    roughness: 0.35,
+  });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1.15, 16, 12), bodyMat);
+  body.scale.set(0.65, 0.92, 1.65);
+  body.position.y = 1.65;
+  group.add(body);
+
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.88, 12, 10), bellyMat);
+  belly.scale.set(0.62, 0.52, 1.35);
+  belly.position.set(0, 1.28, 0.08);
+  group.add(belly);
+
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.35, 6), bodyMat);
+  tail.rotation.x = Math.PI / 2;
+  tail.scale.set(0.28, 1, 1);
+  tail.position.set(0, 1.65, -2.05);
+  group.add(tail);
+
+  const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 6), bodyMat);
+  dorsal.scale.set(0.25, 1, 1.45);
+  dorsal.position.set(0, 2.7, -0.15);
+  dorsal.rotation.x = -0.35;
+  group.add(dorsal);
+
+  [-0.56, 0.56].forEach((ex) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), eyeMat);
+    eye.position.set(ex, 1.88, 1.15);
+    group.add(eye);
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 5), bellyMat);
+    fin.position.set(ex * 1.45, 1.42, 0.2);
+    fin.rotation.z = ex < 0 ? 1.15 : -1.15;
+    fin.scale.set(0.3, 1, 0.85);
+    group.add(fin);
+  });
+
+  group.rotation.x = -0.35;
+  return group;
+}
+
+/**
+ * Composite colorful coral reef cluster with pearl shell accent for 大海原！魚介パラダイス.
+ */
+export function createCoralReefGroup(colorHex = 0xf43f5e): THREE.Group {
+  const group = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.88 });
+  const coralMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 });
+  const pearlMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xbae6fd,
+    emissiveIntensity: 0.35,
+    metalness: 0.4,
+    roughness: 0.15,
+  });
+
+  const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3, 0), baseMat);
+  mound.scale.set(1.25, 0.42, 1.1);
+  mound.position.y = 0.25;
+  group.add(mound);
+
+  const branches: [number, number, number, number][] = [
+    [-0.55, 0.9, 0.1, 0.25],
+    [0.0, 1.25, -0.15, -0.1],
+    [0.55, 0.85, 0.22, -0.3],
+    [0.2, 0.72, 0.52, 0.18],
+  ];
+  branches.forEach(([x, h, z, rz]) => {
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, h, 8), coralMat);
+    branch.position.set(x, 0.45 + h * 0.45, z);
+    branch.rotation.z = rz;
+    group.add(branch);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 8), coralMat);
+    tip.position.set(x - Math.sin(rz) * h * 0.45, 0.45 + h * 0.88, z);
+    group.add(tip);
+  });
+
+  const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), pearlMat);
+  pearl.position.set(-0.22, 0.62, 0.58);
+  group.add(pearl);
+  return group;
+}
+
+/**
+ * Towering erupting volcano caldera on the northern horizon for 灼熱地獄！マグマ大火山.
+ */
+export function createVolcanoCalderaGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
+  const lavaMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.45,
+    roughness: 0.25,
+  });
+
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 28, 30, 14), rockMat);
+  cone.position.y = 15;
+  group.add(cone);
+
+  const crater = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 5.2, 1.4, 14), lavaMat);
+  crater.position.y = 29.8;
+  group.add(crater);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.35;
+    const river = new THREE.Mesh(new THREE.BoxGeometry(1.8, 22, 0.9), lavaMat);
+    river.position.set(Math.cos(a) * 14.5, 16, Math.sin(a) * 14.5);
+    river.rotation.y = -a + Math.PI / 2;
+    river.rotation.x = 0.58;
+    group.add(river);
+
+    const spur = new THREE.Mesh(new THREE.ConeGeometry(5.5, 13, 6), rimMat);
+    spur.position.set(Math.cos(a + 0.4) * 20, 6.2, Math.sin(a + 0.4) * 20);
+    group.add(spur);
+  }
+  return group;
+}
+
+/**
+ * Jagged obsidian rock spire with glowing magma veins for 灼熱地獄！マグマ大火山.
+ */
+export function createObsidianSpireGroup(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85, metalness: 0.2 });
+  const veinMat = new THREE.MeshStandardMaterial({
+    color: 0xfb923c,
+    emissive: 0xdc2626,
+    emissiveIntensity: 1.2,
+    roughness: 0.3,
+  });
+
+  const mainSpire = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.8, 6), stoneMat);
+  mainSpire.position.y = 1.9;
+  group.add(mainSpire);
+  const subSpire = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.3, 5), stoneMat);
+  subSpire.position.set(0.68, 1.15, 0.25);
+  subSpire.rotation.z = -0.22;
+  group.add(subSpire);
+  const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.1, 6, 12), veinMat);
+  glowRing.rotation.x = Math.PI / 2;
+  glowRing.position.y = 0.5;
+  group.add(glowRing);
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Dreamy ivory windmill tower with rotating golden sails for 天空の雲海パーク.
+ */
+export function createSkyWindmillGroup(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.6 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.4 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.72, roughness: 0.25 });
+  const sailMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.55, side: THREE.DoubleSide });
+
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.38, 4.4, 12), towerMat);
+  tower.position.y = 2.2;
+  group.add(tower);
+  const dome = new THREE.Mesh(new THREE.ConeGeometry(1.18, 1.45, 12), roofMat);
+  dome.position.y = 5.05;
+  group.add(dome);
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), goldMat);
+  finial.position.y = 5.9;
+  group.add(finial);
+
+  const bladesPivot = new THREE.Group();
+  bladesPivot.position.set(0, 3.85, 1.15);
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Group();
+    arm.rotation.z = (i * Math.PI) / 2;
+    const spar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.55, 0.1), goldMat);
+    spar.position.y = 1.25;
+    const sail = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.9, 0.04), sailMat);
+    sail.position.set(0.32, 1.42, 0.02);
+    arm.add(spar, sail);
+    bladesPivot.add(arm);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.3, 10), goldMat);
+  hub.rotation.x = Math.PI / 2;
+  bladesPivot.add(hub);
+  group.add(bladesPivot);
+  group.userData.bladesPivot = bladesPivot;
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Towering jagged snow-capped alpine mountain peak for 極寒！白銀の雪山アルプス.
+ */
+export function createSnowMountainPeakGroup(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const slateMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+
+  const base = new THREE.Mesh(new THREE.ConeGeometry(16, 26, 7), slateMat);
+  base.position.y = 13;
+  group.add(base);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(8.5, 13.8, 7), snowMat);
+  cap.position.y = 19.6;
+  group.add(cap);
+  const ridge = new THREE.Mesh(new THREE.ConeGeometry(10.5, 16, 6), slateMat);
+  ridge.position.set(11, 8, 3);
+  group.add(ridge);
+  const ridgeCap = new THREE.Mesh(new THREE.ConeGeometry(5.5, 8.2, 6), snowMat);
+  ridgeCap.position.set(11, 12.1, 3);
+  group.add(ridgeCap);
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Charming 3-tier alpine snowman with red scarf & bucket hat for 極寒！白銀の雪山アルプス.
+ */
+export function createSnowmanGroup(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+  const scarfMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+  const hatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.72, 12, 10), snowMat);
+  body.position.y = 0.65;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), snowMat);
+  head.position.y = 1.62;
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.11, 8, 16), scarfMat);
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.y = 1.24;
+  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.08, 12), hatMat);
+  hatBrim.position.y = 2.02;
+  const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.5, 12), hatMat);
+  hatTop.position.y = 2.28;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.48, 8), noseMat);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, 1.64, 0.58);
+  group.add(body, head, scarf, hatBrim, hatTop, nose);
+
+  [-0.18, 0.18].forEach((ex) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), hatMat);
+    eye.position.set(ex, 1.74, 0.44);
+    group.add(eye);
+  });
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
 

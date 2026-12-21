@@ -41,6 +41,37 @@ import {
   WhackTanukiGame,
 } from './minigames/ExtraFestivalGames';
 import { MiniGameDisplayContext } from './minigames/MiniGame3DStage';
+import {
+  isSequentialIndividualGame,
+  isSharedMultiplayerGame,
+  isTeamMiniGame,
+  SharedMiniGameProps,
+} from './minigames/shared/sharedTypes';
+import {
+  SharedBallDodgeGame,
+  SharedKobanCatchGame,
+  SharedRopeJumpGame,
+  SharedTorokkoLuckGame,
+  SharedWhackTanukiGame,
+} from './minigames/shared/SharedActionGames';
+import {
+  SharedChohanDiceGame,
+  SharedDarumaDropGame,
+  SharedKanjiHuntGame,
+  SharedMochiMashGame,
+  SharedQuickDrawGame,
+  SharedSushiMemoryGame,
+  SharedTaikoRhythmGame,
+  SharedTimeStopGame,
+} from './minigames/shared/SharedPartyGames';
+import {
+  BossCannonDodgeGame,
+  BossDrumFreezeGame,
+  BossSpotlightHuntGame,
+  TeamCoinScrambleGame,
+  TeamRelayMochiGame,
+  TeamTugWarGame,
+} from './minigames/shared/SharedTeamGames';
 
 interface MiniGameModalProps {
   miniGameId: MiniGameId;
@@ -49,6 +80,9 @@ interface MiniGameModalProps {
   cpuDifficulty: CpuDifficulty;
   duelConfig?: DuelConfig | null;
   topBanner?: React.ReactNode;
+  isOnlineMode?: boolean;
+  onlineHumanPlayerId?: number | null;
+  forceSharedPractice?: boolean;
   onCompleteBoardMiniGame: (results: MiniGameParticipantResult[]) => void;
   onCompleteDuel?: (winnerId: number | null, scores: Record<number, number>) => void;
   onClosePractice: () => void;
@@ -63,6 +97,9 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   cpuDifficulty,
   duelConfig = null,
   topBanner = null,
+  isOnlineMode = false,
+  onlineHumanPlayerId = null,
+  forceSharedPractice = false,
   onCompleteBoardMiniGame,
   onCompleteDuel,
   onClosePractice,
@@ -78,7 +115,8 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   }, [duelConfig, players]);
 
   const meta = MINIGAME_CATALOG.find((m) => m.id === miniGameId) ?? MINIGAME_CATALOG[0];
-  const isSharedAllPlayerGame = !isDuelMode && miniGameId === 'balloon_pump';
+  const isSharedAllPlayerGame =
+    !isDuelMode && (miniGameId === 'balloon_pump' || isTeamMiniGame(miniGameId));
 
   const balloonParticipants = useMemo<PlayerState[]>(() => {
     if (!isPracticeMode) return effectivePlayers;
@@ -92,27 +130,48 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   }, [isPracticeMode, effectivePlayers]);
 
   const cpuPlayers = useMemo(
-    () => (isPracticeMode ? [] : effectivePlayers.filter((p) => p.isCpu)),
-    [isPracticeMode, effectivePlayers],
+    () => (isPracticeMode || isOnlineMode ? [] : effectivePlayers.filter((p) => p.isCpu)),
+    [isPracticeMode, isOnlineMode, effectivePlayers],
   );
-  const humanPlayers = useMemo(
-    () => (isPracticeMode ? [effectivePlayers[0]] : effectivePlayers.filter((p) => !p.isCpu)),
-    [isPracticeMode, effectivePlayers],
-  );
+  const humanPlayers = useMemo(() => {
+    if (isPracticeMode) return [effectivePlayers[0]];
+    if (isOnlineMode && onlineHumanPlayerId !== null) {
+      const me = effectivePlayers.find((p) => p.id === onlineHumanPlayerId);
+      return me ? [me] : effectivePlayers.slice(0, 1);
+    }
+    return effectivePlayers.filter((p) => !p.isCpu);
+  }, [isPracticeMode, isOnlineMode, onlineHumanPlayerId, effectivePlayers]);
+
+  const useSharedArenaMode =
+    !isDuelMode &&
+    isSharedMultiplayerGame(miniGameId) &&
+    (miniGameId === 'balloon_pump' ||
+      isTeamMiniGame(miniGameId) ||
+      forceSharedPractice ||
+      (!isPracticeMode &&
+        (isOnlineMode ||
+          (humanPlayers.length === 1 && cpuPlayers.length > 0) ||
+          (humanPlayers.length === 0 && cpuPlayers.length > 1))));
+
+  const isSequentialOnly = !isDuelMode && isSequentialIndividualGame(miniGameId);
 
   const isSimultaneousSoloMode =
     !isPracticeMode &&
+    !isSequentialOnly &&
+    !useSharedArenaMode &&
     !isSharedAllPlayerGame &&
     humanPlayers.length === 1 &&
     cpuPlayers.length > 0;
   const isSimultaneousAllCpuMode =
     !isPracticeMode &&
+    !isSequentialOnly &&
+    !useSharedArenaMode &&
     !isSharedAllPlayerGame &&
     humanPlayers.length === 0 &&
     cpuPlayers.length > 1;
   const isSimultaneousMode = isSimultaneousSoloMode || isSimultaneousAllCpuMode;
 
-  const [step, setStep] = useState<'intro' | 'playing' | 'simultaneous' | 'cpu_watch' | 'results'>(
+  const [step, setStep] = useState<'intro' | 'playing' | 'shared' | 'simultaneous' | 'cpu_watch' | 'results'>(
     'intro',
   );
   const [humanIdx, setHumanIdx] = useState(0);
@@ -284,6 +343,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
       case 'whack_tanuki':
         return <WhackTanukiGame key={key} {...sharedProps} />;
       case 'balloon_pump':
+      default:
         return (
           <BalloonPumpGame
             key={`${miniGameId}-shared-${practiceRunKey}`}
@@ -295,7 +355,78 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     }
   };
 
-  const resultRoster = isSharedAllPlayerGame && isPracticeMode ? balloonParticipants : effectivePlayers;
+  const renderSharedArenaGame = () => {
+    const sharedParticipants = isPracticeMode ? balloonParticipants : effectivePlayers;
+    const sharedHumanId = isOnlineMode
+      ? onlineHumanPlayerId
+      : isPracticeMode
+        ? balloonParticipants[0]?.id ?? null
+        : humanPlayers.length === 1
+          ? humanPlayers[0].id
+          : null;
+    const props: SharedMiniGameProps = {
+      participants: sharedParticipants,
+      humanPlayerId: sharedHumanId,
+      cpuDifficulty,
+      isOnlineMode,
+      onFinishAll: handleAllParticipantsFinish,
+    };
+    switch (miniGameId) {
+      case 'torokko_luck':
+        return <SharedTorokkoLuckGame {...props} />;
+      case 'whack_tanuki':
+        return <SharedWhackTanukiGame {...props} />;
+      case 'rope_jump':
+        return <SharedRopeJumpGame {...props} />;
+      case 'koban_catch':
+        return <SharedKobanCatchGame {...props} />;
+      case 'ball_dodge':
+        return <SharedBallDodgeGame {...props} />;
+      case 'mochi_mash':
+        return <SharedMochiMashGame {...props} />;
+      case 'taiko_rhythm':
+        return <SharedTaikoRhythmGame {...props} />;
+      case 'daruma_drop':
+        return <SharedDarumaDropGame {...props} />;
+      case 'quick_draw':
+        return <SharedQuickDrawGame {...props} />;
+      case 'time_stop':
+        return <SharedTimeStopGame {...props} />;
+      case 'chohan_dice':
+        return <SharedChohanDiceGame {...props} />;
+      case 'sushi_memory':
+        return <SharedSushiMemoryGame {...props} />;
+      case 'kanji_hunt':
+        return <SharedKanjiHuntGame {...props} />;
+      case 'team_tug_war':
+        return <TeamTugWarGame {...props} />;
+      case 'team_relay_mochi':
+        return <TeamRelayMochiGame {...props} />;
+      case 'team_coin_scramble':
+        return <TeamCoinScrambleGame {...props} />;
+      case 'boss_cannon_dodge':
+        return <BossCannonDodgeGame {...props} />;
+      case 'boss_spotlight_hunt':
+        return <BossSpotlightHuntGame {...props} />;
+      case 'boss_drum_freeze':
+        return <BossDrumFreezeGame {...props} />;
+      case 'balloon_pump':
+      default:
+        return (
+          <BalloonPumpGame
+            key={`${miniGameId}-shared-${practiceRunKey}`}
+            participants={balloonParticipants}
+            cpuDifficulty={cpuDifficulty}
+            onFinishAll={handleAllParticipantsFinish}
+          />
+        );
+    }
+  };
+
+  const resultRoster =
+    (isSharedAllPlayerGame || useSharedArenaMode) && isPracticeMode
+      ? balloonParticipants
+      : effectivePlayers;
   const headerActor = step === 'cpu_watch' && currentCpu ? currentCpu : currentHuman;
   const humanDoneInSim =
     isSimultaneousSoloMode && scoresByPlayerId[currentHuman.id] !== undefined;
@@ -433,7 +564,9 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
               data-testid="minigame-start-btn"
               onClick={() => {
                 sound.playClick();
-                if (isSimultaneousMode) {
+                if (useSharedArenaMode) {
+                  setStep('shared');
+                } else if (isSimultaneousMode) {
                   liveScoresRef.current = {};
                   finishAllScheduledRef.current = false;
                   setScoresByPlayerId({});
@@ -458,11 +591,20 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                 {isSimultaneousAllCpuMode ||
                 (!isSharedAllPlayerGame && humanPlayers.length === 0)
                   ? '全員のAI実プレイを観戦！'
-                  : isSimultaneousSoloMode
-                    ? '全員同時にチャレンジ開始！'
-                    : 'チャレンジ開始！'}
+                  : useSharedArenaMode
+                    ? '全員参加でバトル開始！'
+                    : isSimultaneousSoloMode
+                      ? '全員同時にチャレンジ開始！'
+                      : 'チャレンジ開始！'}
               </span>
             </button>
+          </div>
+        )}
+
+        {/* Shared-Arena All-Participant Gameplay */}
+        {step === 'shared' && (
+          <div className="pt-3 pb-1" data-testid="shared-arena-minigame">
+            {renderSharedArenaGame()}
           </div>
         )}
 
@@ -511,7 +653,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                 })}
               </div>
 
-              {(isSimultaneousAllCpuMode || (humanDoneInSim && remainingCpuCount > 0)) && (
+              {!isOnlineMode && (isSimultaneousAllCpuMode || (humanDoneInSim && remainingCpuCount > 0)) && (
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0369A1]">
                     <FastForward className="h-3.5 w-3.5" />
@@ -748,6 +890,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                 </span>
               </div>
 
+              {!isOnlineMode && (
               <div className="flex items-center gap-2 shrink-0">
                 <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#0369A1]">
                   <FastForward className="h-3.5 w-3.5" />
@@ -774,6 +917,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                   ))}
                 </div>
               </div>
+              )}
             </div>
 
             {/* Recorded Scores Strip (compare live against human & finished CPUs) */}

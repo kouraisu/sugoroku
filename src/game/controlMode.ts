@@ -66,6 +66,10 @@ const MOBILE_CONTROLS_HINT_MAP: Record<string, string> = {
   'クリック / Space でジャンプ': '画面 or ジャンプ！をタップ',
   'マウス移動 / WASD ＋ クリック / Space': '移動パッド / スライド ＋ すくう！をタップ',
   '木箱をクリック / 1〜9キー': '木箱 or 1〜9ボタンをタップ',
+  'WASD / ↑↓←→ / 十字ボタン': '十字ボタンをタップして移動',
+  '左右移動 / 殿様はレーン発射': '左・中・右の大きなボタンをタップ',
+  'WASD / ↑↓←→ ＋ Space(フラッシュ)': '十字ボタン ＋ フラッシュ！をタップ',
+  '長押しで前進 / 鬼は切替で振り向き': '大きなボタンを長押し / 鬼は切替タップ',
 };
 
 export function getMobileControlsHint(pcHint: string): string {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Volume2, VolumeX, Play, Gamepad2, Globe, Users, Bot, User, Trophy } from 'lucide-react';
 import {
   BOARD_COURSES,
+  BOARD_COURSE_ORDER,
   CHARACTERS,
   CHARACTER_ORDER,
   CPU_DIFFICULTY_META,
@@ -72,7 +73,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {stats.lastWinnerName ? ` · 前回優勝 ${stats.lastWinnerName}` : ''}
             </span>
           ) : (
-            <span>3Dパーティーすごろく · ミニゲーム16種収録</span>
+            <span>3Dパーティーすごろく · ミニゲーム22種収録</span>
           )}
         </div>
 
@@ -184,44 +185,56 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             {/* Course Selection */}
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
+              <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-black tracking-wider text-[#0284C7]">
-                  ステージ選択（背景で3Dプレビュー中）
+                  ステージ選択（全6種・背景3Dプレビュー）
                 </span>
-                <span className="text-[11px] font-bold text-[#64748B]">分岐・ワープ・屋台あり</span>
+                <span className="text-[10px] font-bold text-[#64748B] truncate">
+                  {BOARD_COURSES[courseId].gimmickTag ?? '分岐・ワープ・屋台あり'}
+                </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(['short', 'standard'] as BoardCourseId[]).map((id) => {
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {BOARD_COURSE_ORDER.map((id) => {
                   const course = BOARD_COURSES[id];
                   const active = courseId === id;
+                  const accent = course.accentHex ?? '#0EA5E9';
                   return (
                     <button
                       key={id}
                       type="button"
+                      data-course-id={id}
+                      title={course.gimmickSummary ?? course.subtitle}
                       onClick={() => onSelectCourse(id)}
-                      className={`text-left rounded-2xl border-2 px-3 py-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7] ${
+                      className={`text-left rounded-xl border-2 px-2 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7] cursor-pointer ${
                         active
-                          ? 'border-[#0EA5E9] bg-[#E0F2FE] shadow-sm'
+                          ? 'bg-[#F0F9FF] shadow-sm'
                           : 'border-[#E2E8F0] bg-white hover:border-[#94A3B8]'
                       }`}
+                      style={active ? { borderColor: accent } : undefined}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-display text-xs leading-tight font-black text-[#0F172A]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-display text-[10px] leading-tight font-black text-[#0F172A] truncate">
                           {course.name}
                         </span>
-                        {active && (
-                          <span className="shrink-0 text-[10px] font-black text-[#0284C7] whitespace-nowrap">
-                            選択中
-                          </span>
-                        )}
                       </div>
-                      <p className="mt-0.5 text-[10px] leading-snug text-[#475569] line-clamp-1">
-                        {course.subtitle}
-                      </p>
+                      <div className="mt-0.5 flex items-center justify-between gap-1">
+                        <span
+                          className="text-[9px] font-black leading-tight truncate"
+                          style={{ color: accent }}
+                        >
+                          {course.gimmickTag ?? '標準バランス'}
+                        </span>
+                        <span className="shrink-0 text-[9px] font-bold text-[#64748B]">
+                          {course.tiles.length}マス
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
               </div>
+              <p className="mt-1 text-[10px] leading-snug text-[#334155] truncate" title={BOARD_COURSES[courseId].gimmickSummary ?? BOARD_COURSES[courseId].subtitle}>
+                {BOARD_COURSES[courseId].gimmickSummary ?? BOARD_COURSES[courseId].subtitle}
+              </p>
             </div>
 
             {/* Win Rule & CPU Difficulty */}
@@ -393,7 +406,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 className="inline-flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#0EA5E9]/30 bg-white px-4 py-2.5 sm:py-3 text-sm font-black text-[#0284C7] transition-colors hover:bg-[#F0F9FF] whitespace-nowrap cursor-pointer"
               >
                 <Gamepad2 className="h-4 w-4" />
-                <span>ミニゲーム16種</span>
+                <span>ミニゲーム22種</span>
               </button>
             </div>
           </section>
