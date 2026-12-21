@@ -9,6 +9,8 @@ import {
   WIN_RULE_META,
 } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
+import { getMobileControlsHint, useControlMode } from '../game/controlMode';
+import { ControlModeToggle } from './ControlModeToggle';
 import { STAR_SHOP_PRICE } from '../game/rules';
 import {
   BoardTile,
@@ -79,6 +81,10 @@ export const PauseModal: React.FC<{
             );
           })}
         </div>
+      </div>
+      <div className="flex items-center justify-between rounded-xl border border-[#1F2421]/12 bg-white px-3 py-2.5">
+        <span className="text-xs font-black text-[#1F2421]">操作モード</span>
+        <ControlModeToggle compact />
       </div>
       <div className="flex flex-col gap-2.5">
         <button
@@ -449,7 +455,9 @@ export const VictoryModal: React.FC<{
 export const MiniGameCatalogModal: React.FC<{
   onSelectMiniGame: (id: MiniGameId) => void;
   onClose: () => void;
-}> = ({ onSelectMiniGame, onClose }) => (
+}> = ({ onSelectMiniGame, onClose }) => {
+  const { isMobileMode } = useControlMode();
+  return (
   <div
     role="dialog"
     aria-modal="true"
@@ -496,14 +504,15 @@ export const MiniGameCatalogModal: React.FC<{
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-[#57605A]">{mg.subtitle}</p>
             <div className="mt-2 text-[11px] font-medium text-[#1D4E89]">
-              操作: {mg.controlsHint}
+              操作: {isMobileMode ? getMobileControlsHint(mg.controlsHint) : mg.controlsHint}
             </div>
           </button>
         ))}
       </div>
     </div>
   </div>
-);
+  );
+};
 
 export const DuelSetupModal: React.FC<{
   challenger: PlayerState;

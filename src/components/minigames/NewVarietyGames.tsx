@@ -7,8 +7,10 @@ import {
   createDarumaFaceTexture,
   createWoodBoardTexture,
 } from '../../three/textures';
+import { useControlMode } from '../../game/controlMode';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
+import { MobileDPad } from './MobileTouchControls';
 
 /* 11. トロッコ分岐チャレンジ (連続走行・即終了サバイバル) */
 type TrackOutcome = 'gold' | 'safe' | 'trap';
@@ -43,6 +45,7 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [forkNum, setForkNum] = useState(1);
   const [score, setScore] = useState(0);
   const [selectedLane, setSelectedLane] = useState<number>(1);
@@ -429,11 +432,13 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
                       ? '前回:黄金'
                       : prevOut === 'trap'
                         ? '前回:落石'
-                        : idx === 0
-                          ? '← / 1キー'
-                          : idx === 1
-                            ? '↑ / 2キー'
-                            : '→ / 3キー'}
+                        : isMobileMode
+                          ? 'タップで選択'
+                          : idx === 0
+                            ? '← / 1キー'
+                            : idx === 1
+                              ? '↑ / 2キー'
+                              : '→ / 3キー'}
               </div>
             </button>
           );
@@ -465,10 +470,15 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ballCount, setBallCount] = useState(2);
   const [statusMsg, setStatusMsg] = useState(
-    isCpuControlled ? `${player.name} が増え続ける球を回避中…` : '増え続ける球をよけろ！(WASD/矢印/マウス)',
+    isCpuControlled
+      ? `${player.name} が増え続ける球を回避中…`
+      : isMobileMode
+        ? '増え続ける球をよけろ！(スライド / 十字ボタン)'
+        : '増え続ける球をよけろ！(WASD/矢印/マウス)',
   );
 
   const playerPosRef = useRef({ x: 0, z: 0 });
@@ -740,6 +750,12 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
         }}
       />
 
+      {isMobileMode && !isCpuControlled && (
+        <div className="flex justify-center pt-1">
+          <MobileDPad keysRef={keysRef} fourWay label="移動パッド" />
+        </div>
+      )}
+
       <p className="text-xs font-bold text-[#57605A]">
         スコア = 生存秒数 × 10（最大250点） · 2秒ごとに球が1個ずつ追加！
       </p>
@@ -799,6 +815,7 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [timeLeft, setTimeLeft] = useState(SHOOT_DURATION);
   const [score, setScore] = useState(0);
   const [lastHit, setLastHit] = useState(
@@ -1418,8 +1435,27 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
         }}
       />
 
+      {isMobileMode && !isCpuControlled && (
+        <div className="flex items-center justify-center gap-5 w-full max-w-md mx-auto pt-1 touch-none select-none">
+          <MobileDPad keysRef={keysRef} fourWay label="照準パッド" />
+          <button
+            type="button"
+            data-testid="mobile-fire-btn"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              fireRequestedRef.current = true;
+            }}
+            className="h-24 w-28 shrink-0 rounded-2xl border-2 border-[#991B1B] bg-[#D9381E] font-display text-lg font-black text-white shadow-md active:scale-95 active:bg-[#B91C1C] touch-none select-none"
+          >
+            発射！
+          </button>
+        </div>
+      )}
+
       <p className="text-xs font-bold text-[#57605A]">
-        マウス移動で照準 · クリック / Space で射撃！通行モブ2体＆横やり射撃モブ2体が大騒ぎ！
+        {isMobileMode
+          ? '画面スライド / 照準パッドで狙って「発射！」をタップ！通行モブ2体＆横やり射撃モブ2体が大騒ぎ！'
+          : 'マウス移動で照準 · クリック / Space で射撃！通行モブ2体＆横やり射撃モブ2体が大騒ぎ！'}
       </p>
     </div>
   );

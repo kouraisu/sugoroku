@@ -10,6 +10,13 @@ import {
   WIN_RULE_META,
 } from './game/boardData';
 import {
+  ControlMode,
+  ControlModeProvider,
+  detectInitialControlMode,
+  saveControlMode,
+} from './game/controlMode';
+import { ControlModeToggle } from './components/ControlModeToggle';
+import {
   calculateFinalRankings,
   canBuyShopStar,
   chooseCpuBranchTarget,
@@ -160,8 +167,21 @@ export default function App() {
   const [playerCount, setPlayerCount] = useState<number>(4);
   const [playerConfigs, setPlayerConfigs] = useState<PlayerConfig[]>(DEFAULT_CONFIGS);
   const [muted, setMuted] = useState<boolean>(false);
+  const [controlMode, setControlModeState] = useState<ControlMode>(detectInitialControlMode);
   const [cameraMode, setCameraMode] = useState<CameraViewMode>('follow');
   const [stats, setStats] = useState<PersistedStats>(loadStats);
+
+  const setControlMode = useCallback((mode: ControlMode) => {
+    setControlModeState(mode);
+    saveControlMode(mode);
+  }, []);
+  const toggleControlMode = useCallback(() => {
+    setControlModeState((prev) => {
+      const next = prev === 'pc' ? 'mobile' : 'pc';
+      saveControlMode(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     savePrefs(winRule, cpuDifficulty);
@@ -1523,7 +1543,15 @@ export default function App() {
   );
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-[#87CEEB] text-[#0F172A] flex flex-col">
+    <ControlModeProvider
+      value={{
+        controlMode,
+        isMobileMode: controlMode === 'mobile',
+        setControlMode,
+        toggleControlMode,
+      }}
+    >
+      <div className="relative h-screen w-full overflow-hidden bg-[#87CEEB] text-[#0F172A] flex flex-col">
       {/* Persistent 3D Tabletop Resort World (never unmounted between Title -> Playing) */}
       <Sugoroku3DViewport
         course={course}
@@ -1586,7 +1614,8 @@ export default function App() {
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <ControlModeToggle compact />
               <button
                 type="button"
                 tabIndex={-1}
@@ -1820,6 +1849,7 @@ export default function App() {
           }}
         />
       )}
-    </div>
+      </div>
+    </ControlModeProvider>
   );
 }

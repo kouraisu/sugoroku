@@ -8,8 +8,10 @@ import {
   createEmaKanjiTexture,
   createWoodBoardTexture,
 } from '../../three/textures';
+import { useControlMode } from '../../game/controlMode';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
+import { MobileDPad } from './MobileTouchControls';
 
 /* 4. 落ちてくる小判キャッチ (3D) */
 interface FallingItem3D {
@@ -29,6 +31,7 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(12.0);
   const basketXRef = useRef(0); // -4.4 .. 4.4
@@ -315,6 +318,9 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
           };
         }}
       />
+      {isMobileMode && !isCpuControlled && (
+        <MobileDPad keysRef={keysRef} label="移動パッド" />
+      )}
     </div>
   );
 };
@@ -329,6 +335,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [round, setRound] = useState(1);
   const [stage, setStage] = useState<'wait' | 'ready' | 'done'>('wait');
   const [totalScore, setTotalScore] = useState(0);
@@ -570,7 +577,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
         type="button"
         disabled={isCpuControlled}
         onClick={handleDraw}
-        className={`w-64 rounded-xl py-3.5 font-display text-lg font-black shadow-sm transition-all ${
+        className={`w-64 rounded-xl ${isMobileMode ? 'py-4' : 'py-3.5'} font-display text-lg font-black shadow-sm transition-all touch-none ${
           cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : ''
         } ${
           stage === 'ready'
@@ -585,7 +592,9 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
               ? '決着！'
               : `AIが集中中…`
           : stage === 'ready'
-            ? '抜け！！(クリック/Space)'
+            ? isMobileMode
+              ? '抜け！！（タップ！）'
+              : '抜け！！(クリック/Space)'
             : '構えて待機…'}
       </button>
     </div>
@@ -937,6 +946,7 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [stage, setStage] = useState(1);
   const [timeLeft, setTimeLeft] = useState(15.0);
   const [grid, setGrid] = useState<{ chars: string[]; oddIdx: number }>({ chars: [], oddIdx: 0 });
@@ -1197,7 +1207,9 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({
       <p className="text-xs font-bold text-[#57605A]">
         {isCpuControlled
           ? `AI (${player.name}) が絵馬を探索中… (注目中: ${grid.chars[cursorIdx] ?? ''})`
-          : `3D絵馬をクリック（または ↑↓←→ ＋ Space）で違う漢字を選ぼう！ (選択中: ${grid.chars[cursorIdx] ?? ''})`}
+          : isMobileMode
+            ? `違う漢字の3D絵馬をタップして選ぼう！ (選択中: ${grid.chars[cursorIdx] ?? ''})`
+            : `3D絵馬をクリック（または ↑↓←→ ＋ Space）で違う漢字を選ぼう！ (選択中: ${grid.chars[cursorIdx] ?? ''})`}
       </p>
     </div>
   );

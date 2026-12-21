@@ -8,6 +8,7 @@ import {
   createDarumaFaceTexture,
   createWoodBoardTexture,
 } from '../../three/textures';
+import { useControlMode } from '../../game/controlMode';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 export interface MiniGamePlayProps {
@@ -28,6 +29,7 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [timeLeft, setTimeLeft] = useState(8.0);
   const [count, setCount] = useState(0);
   const [bombActive, setBombActive] = useState(false);
@@ -312,7 +314,7 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
         data-testid="mochi-hit-btn"
         disabled={isCpuControlled}
         onClick={strike}
-        className={`w-full max-w-md rounded-xl border-2 py-3 font-display text-base font-black shadow-sm transition-transform ${
+        className={`w-full max-w-md rounded-xl border-2 ${isMobileMode ? 'py-4 text-lg' : 'py-3 text-base'} font-display font-black shadow-sm transition-transform touch-none ${
           cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
         } ${
           bombActive
@@ -326,7 +328,9 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
             : `AIが連打中！ (${player.name})`
           : bombActive
             ? 'ストップ！爆弾が消えるまで待て！'
-            : 'お餅を叩く！(連打 / Space)'}
+            : isMobileMode
+              ? 'お餅を叩く！（タップ連打！）'
+              : 'お餅を叩く！(連打 / Space)'}
       </button>
     </div>
   );
@@ -341,6 +345,7 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [targetSec] = useState(() => [4.5, 5.0, 5.5, 6.0][Math.floor(Math.random() * 4)]);
   const [elapsed, setElapsed] = useState(0);
   const [stoppedTime, setStoppedTime] = useState<number | null>(null);
@@ -568,7 +573,7 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
         type="button"
         disabled={isCpuControlled || stoppedTime !== null}
         onClick={handleStop}
-        className={`w-64 rounded-xl py-3.5 font-display text-lg font-black text-white shadow-sm disabled:opacity-65 ${
+        className={`w-64 rounded-xl ${isMobileMode ? 'py-4' : 'py-3.5'} font-display text-lg font-black text-white shadow-sm disabled:opacity-65 touch-none ${
           stoppedTime !== null ? 'bg-[#2E7D5B]' : 'bg-[#D9381E] hover:bg-[#C02E16]'
         }`}
       >
@@ -576,7 +581,9 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
           ? stoppedTime !== null
             ? `ストップ！ (${Math.max(0, Math.round(100 - Math.abs(stoppedTime - targetSec) * 45))}点)`
             : `AIが心でカウント中…`
-          : 'ここでストップ！(Space)'}
+          : isMobileMode
+            ? 'ここでストップ！'
+            : 'ここでストップ！(Space)'}
       </button>
     </div>
   );
@@ -591,6 +598,7 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [round, setRound] = useState(0);
   const [pos, setPos] = useState(50);
   const [score, setScore] = useState(0);
@@ -874,11 +882,15 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
         type="button"
         disabled={isCpuControlled}
         onClick={hitBlock}
-        className={`w-60 rounded-xl bg-[#1F2421] py-3 font-display text-base font-black text-white hover:bg-[#343B37] transition-transform ${
+        className={`w-60 rounded-xl bg-[#1F2421] ${isMobileMode ? 'py-4 text-lg' : 'py-3 text-base'} font-display font-black text-white hover:bg-[#343B37] transition-transform touch-none ${
           cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : ''
         }`}
       >
-        {isCpuControlled ? `AIタイミング待ち (${player.name})` : '叩き落とす！(Space)'}
+        {isCpuControlled
+          ? `AIタイミング待ち (${player.name})`
+          : isMobileMode
+            ? '叩き落とす！'
+            : '叩き落とす！(Space)'}
       </button>
     </div>
   );

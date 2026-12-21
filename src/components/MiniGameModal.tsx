@@ -7,6 +7,8 @@ import {
   MINIGAME_CATALOG,
 } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
+import { getMobileControlsHint, useControlMode } from '../game/controlMode';
+import { ControlModeToggle } from './ControlModeToggle';
 import { createInitialPlayers, resolveMiniGameRewards } from '../game/rules';
 import { sound } from '../game/sound';
 import {
@@ -65,6 +67,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   onCompleteDuel,
   onClosePractice,
 }) => {
+  const { isMobileMode } = useControlMode();
   const isDuelMode = Boolean(duelConfig && !isPracticeMode);
   const effectivePlayers = useMemo<PlayerState[]>(() => {
     if (!duelConfig) return players;
@@ -314,9 +317,9 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
         } max-h-[95vh] overflow-y-auto rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] shadow-2xl transition-all`}
       >
         {/* Header */}
-        <div className={`flex items-start justify-between gap-4 border-b border-[#1F2421]/10 ${isWideModal ? 'pb-2' : 'pb-3'}`}>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#1D4E89]">
+        <div className={`flex flex-wrap items-start justify-between gap-2 sm:gap-4 border-b border-[#1F2421]/10 ${isWideModal ? 'pb-2' : 'pb-3'}`}>
+          <div className="min-w-0 flex-1 basis-48">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold text-[#1D4E89]">
               {isDuelMode && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-[#F5F3FF] border border-[#7C3AED]/30 px-1.5 py-0.5 text-[11px] font-black text-[#6D28D9]">
                   <Swords className="h-3 w-3" />
@@ -337,11 +340,12 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                 </span>
               )}
             </div>
-            <h2 className="mt-0.5 font-display text-2xl font-black text-[#1F2421]">
+            <h2 className="mt-0.5 font-display text-lg sm:text-2xl font-black text-[#1F2421] leading-tight">
               {meta.title}
             </h2>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+            <ControlModeToggle compact />
             {!isSharedAllPlayerGame && step !== 'simultaneous' && headerActor && (
               <div
                 className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 ${
@@ -413,7 +417,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
               {meta.subtitle}
             </p>
             <div className="text-xs font-bold text-[#57605A]">
-              操作方法: {meta.controlsHint}
+              操作方法: {isMobileMode ? getMobileControlsHint(meta.controlsHint) : meta.controlsHint}
             </div>
 
             {!isPracticeMode && (

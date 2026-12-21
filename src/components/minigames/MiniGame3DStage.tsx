@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { silentSound, sound } from '../../game/sound';
+import { useControlMode } from '../../game/controlMode';
 
 export interface MiniGame3DContext {
   scene: THREE.Scene;
@@ -74,6 +75,7 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
   onSetup,
 }) => {
   const { compact } = React.useContext(MiniGameDisplayContext);
+  const { isMobileMode } = useControlMode();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const setupRef = useRef(onSetup);
   setupRef.current = onSetup;
@@ -280,7 +282,7 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
       ref={mountRef}
       data-testid={testId}
       aria-label={ariaLabel}
-      className={`relative overflow-hidden rounded-xl border-2 border-[#1F2421] bg-[#E0F2FE] shadow-inner select-none ${stageClass}`}
+      className={`relative overflow-hidden rounded-xl border-2 border-[#1F2421] bg-[#E0F2FE] shadow-inner select-none ${isMobileMode ? 'touch-none' : ''} ${stageClass}`}
     />
   );
 };

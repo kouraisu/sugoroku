@@ -10,6 +10,8 @@ import {
   WIN_RULE_ORDER,
 } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
+import { useControlMode } from '../game/controlMode';
+import { ControlModeToggle } from './ControlModeToggle';
 import { BoardCourseId, CpuDifficulty, PersistedStats, PlayerConfig, WinRuleMode } from '../game/types';
 
 interface TitleScreenProps {
@@ -49,6 +51,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onToggleMute,
   stats,
 }) => {
+  const { isMobileMode } = useControlMode();
   return (
     <div className="relative z-10 h-screen w-full overflow-y-auto overflow-x-hidden flex flex-col justify-between pointer-events-none">
       {/* Left soft sky-white scrim so setup stays crisp while right/center 3D island shines */}
@@ -73,7 +76,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ControlModeToggle compact />
           <button
             type="button"
             onClick={onOpenOnline}
@@ -399,7 +403,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Bottom single-line control hint */}
       <footer className="px-4 pb-2 md:px-8 shrink-0">
         <p className="inline-block rounded-lg bg-white/85 px-3 py-1 text-[11px] font-bold text-[#334155]">
-          Space / Enter 開始 · ドラッグで3D視点操作 · C カメラ切替 · Esc / P ポーズ · M ミュート
+          {isMobileMode
+            ? 'スマホ操作モード · ボタンをタップして開始 · 指でドラッグして3D視点操作'
+            : 'Space / Enter 開始 · ドラッグで3D視点操作 · C カメラ切替 · Esc / P ポーズ · M ミュート'}
         </p>
       </footer>
     </div>

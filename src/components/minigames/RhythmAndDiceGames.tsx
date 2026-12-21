@@ -13,6 +13,7 @@ import { CpuDifficulty, PlayerState } from '../../game/types';
 import { getDiceEulerForValue } from '../../three/boardLayout';
 import { createCharacterPawnGroup, createDiceAssembly } from '../../three/models';
 import { createContactShadowTexture, createDiceMaterials } from '../../three/textures';
+import { useControlMode } from '../../game/controlMode';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
@@ -304,6 +305,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [timeLeft, setTimeLeft] = useState(TAIKO_DURATION);
@@ -550,26 +552,48 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
         }}
       />
 
-      <div className="grid grid-cols-2 gap-3 w-full max-w-md">
+      <div className="grid grid-cols-2 gap-3 w-full max-w-md touch-none select-none">
         <button
           type="button"
+          data-testid="taiko-don-btn"
           disabled={isCpuControlled}
-          onClick={() => hitDrum('don')}
-          className={`rounded-xl bg-[#D9381E] py-3.5 font-display text-lg font-black text-white shadow hover:bg-[#C02E16] transition-transform ${
+          onPointerDown={(e) => {
+            if (isMobileMode && !isCpuControlled) {
+              e.preventDefault();
+              hitDrum('don');
+            }
+          }}
+          onClick={() => {
+            if (!isMobileMode) hitDrum('don');
+          }}
+          className={`rounded-xl bg-[#D9381E] font-display font-black text-white shadow hover:bg-[#C02E16] transition-transform touch-none select-none ${
+            isMobileMode ? 'py-5 text-xl' : 'py-3.5 text-lg'
+          } ${
             cpuHitKind === 'don' ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
           }`}
         >
-          ドン (赤 · Fキー)
+          {isMobileMode ? 'ドン (赤)' : 'ドン (赤 · Fキー)'}
         </button>
         <button
           type="button"
+          data-testid="taiko-ka-btn"
           disabled={isCpuControlled}
-          onClick={() => hitDrum('ka')}
-          className={`rounded-xl bg-[#1D4E89] py-3.5 font-display text-lg font-black text-white shadow hover:bg-[#163B68] transition-transform ${
+          onPointerDown={(e) => {
+            if (isMobileMode && !isCpuControlled) {
+              e.preventDefault();
+              hitDrum('ka');
+            }
+          }}
+          onClick={() => {
+            if (!isMobileMode) hitDrum('ka');
+          }}
+          className={`rounded-xl bg-[#1D4E89] font-display font-black text-white shadow hover:bg-[#163B68] transition-transform touch-none select-none ${
+            isMobileMode ? 'py-5 text-xl' : 'py-3.5 text-lg'
+          } ${
             cpuHitKind === 'ka' ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
           }`}
         >
-          カッ (青 · Jキー)
+          {isMobileMode ? 'カッ (青)' : 'カッ (青 · Jキー)'}
         </button>
       </div>
     </div>

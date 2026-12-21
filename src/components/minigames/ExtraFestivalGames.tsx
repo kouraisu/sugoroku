@@ -3,8 +3,10 @@ import * as THREE from 'three';
 import { CHARACTERS, CHARACTER_ORDER } from '../../game/boardData';
 import { createCharacterPawnGroup } from '../../three/models';
 import { createContactShadowTexture, createWoodBoardTexture } from '../../three/textures';
+import { useControlMode } from '../../game/controlMode';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
+import { MobileDPad } from './MobileTouchControls';
 
 /* 14. 大縄跳び！タイミングジャンプ (即終了サバイバル) */
 const ROPE_MAX_JUMPS = 25;
@@ -18,12 +20,15 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [jumps, setJumps] = useState(0);
   const [score, setScore] = useState(0);
   const [statusMsg, setStatusMsg] = useState(
     isCpuControlled
       ? `${player.name} が大縄に挑んでいます…`
-      : '大縄が足元に来たらクリック / Space でジャンプ！',
+      : isMobileMode
+        ? '大縄が足元に来たら画面 or ボタンをタップでジャンプ！'
+        : '大縄が足元に来たらクリック / Space でジャンプ！',
   );
 
   const jumpReqRef = useRef(false);
@@ -296,9 +301,11 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
           onClick={() => {
             if (!isCpuControlled) jumpReqRef.current = true;
           }}
-          className="rounded-xl bg-[#0284C7] px-6 py-2.5 text-sm font-black text-white shadow hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer"
+          className={`rounded-xl bg-[#0284C7] font-black text-white shadow hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer touch-none ${
+            isMobileMode ? 'px-8 py-4 text-base' : 'px-6 py-2.5 text-sm'
+          }`}
         >
-          ジャンプ！(Space)
+          {isMobileMode ? 'ジャンプ！' : 'ジャンプ！(Space)'}
         </button>
         <p className="text-xs font-bold text-[#57605A]">
           1回成功 +8点 · 引っかかった時点で即終了 · どんどん加速！
@@ -335,6 +342,7 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [timeLeft, setTimeLeft] = useState(SCOOP_DURATION);
   const [score, setScore] = useState(0);
   const [poiHp, setPoiHp] = useState(3);
@@ -690,8 +698,27 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
         }}
       />
 
+      {isMobileMode && !isCpuControlled && (
+        <div className="flex items-center justify-center gap-5 w-full max-w-md mx-auto pt-1 touch-none select-none">
+          <MobileDPad keysRef={keysRef} fourWay label="ポイ移動パッド" />
+          <button
+            type="button"
+            data-testid="mobile-scoop-btn"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              scoopReqRef.current = true;
+            }}
+            className="h-24 w-28 shrink-0 rounded-2xl border-2 border-[#0369A1] bg-[#0284C7] font-display text-lg font-black text-white shadow-md active:scale-95 active:bg-[#0369A1] touch-none select-none"
+          >
+            すくう！
+          </button>
+        </div>
+      )}
+
       <p className="text-xs font-bold text-[#57605A]">
-        マウス/WASDでポイ移動 · クリック / Space ですくう！空振りはポイ耐久が減るので確実に狙おう
+        {isMobileMode
+          ? '画面スライド / 移動パッドでポイを動かし「すくう！」をタップ！空振りはポイ耐久が減るので確実に狙おう'
+          : 'マウス/WASDでポイ移動 · クリック / Space ですくう！空振りはポイ耐久が減るので確実に狙おう'}
       </p>
     </div>
   );
@@ -728,12 +755,15 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
   timeScale = 1,
 }) => {
   const sfx = useMiniGameSfx();
+  const { isMobileMode } = useControlMode();
   const [timeLeft, setTimeLeft] = useState(WHACK_DURATION);
   const [score, setScore] = useState(0);
   const [statusMsg, setStatusMsg] = useState(
     isCpuControlled
       ? `${player.name} がタヌキ叩きに挑戦中…`
-      : 'タヌキ+15 · 金キツネ+35 · 爆弾-15 (クリック / 1〜9キー)',
+      : isMobileMode
+        ? 'タヌキ+15 · 金キツネ+35 · 爆弾-15 (穴 or 数字ボタンをタップ)'
+        : 'タヌキ+15 · 金キツネ+35 · 爆弾-15 (クリック / 1〜9キー)',
   );
 
   const scoreRef = useRef(0);
@@ -1048,24 +1078,33 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
         }}
       />
 
-      <div className="flex flex-wrap justify-center gap-1.5 sm:hidden">
-        {Array.from({ length: 9 }).map((_, idx) => (
-          <button
-            key={idx}
-            type="button"
-            disabled={isCpuControlled}
-            onClick={() => {
-              hitReqIdxRef.current = idx;
-            }}
-            className="h-9 w-9 rounded-lg border border-[#B45309]/40 bg-white font-num text-xs font-black text-[#1F2421]"
-          >
-            {idx + 1}
-          </button>
-        ))}
-      </div>
+      {!isCpuControlled && (
+        <div
+          data-testid="mobile-whack-pad"
+          className={`grid grid-cols-3 gap-2 w-full max-w-[240px] mx-auto touch-none select-none ${
+            isMobileMode ? '' : 'sm:hidden'
+          }`}
+        >
+          {Array.from({ length: 9 }).map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                hitReqIdxRef.current = idx;
+              }}
+              className="h-11 rounded-xl border-2 border-[#B45309]/50 bg-white font-num text-sm font-black text-[#1F2421] shadow-sm active:scale-95 active:bg-[#FEF3C7] touch-none select-none"
+            >
+              {idx + 1}
+            </button>
+          ))}
+        </div>
+      )}
 
       <p className="text-xs font-bold text-[#57605A]">
-        穴をクリック または 数字キー 1〜9 で叩く！爆弾は避けて金のキツネ(+35点)を狙おう
+        {isMobileMode
+          ? '穴 または 1〜9の数字ボタンをタップで叩く！爆弾は避けて金のキツネ(+35点)を狙おう'
+          : '穴をクリック または 数字キー 1〜9 で叩く！爆弾は避けて金のキツネ(+35点)を狙おう'}
       </p>
     </div>
   );
