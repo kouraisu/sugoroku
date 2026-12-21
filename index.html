@@ -38,8 +38,11 @@
         }
         devScript.addEventListener('error', loadStaticFallback);
         setTimeout(function () {
-          if (!window.__SUGOROKU_MOUNTED__) loadStaticFallback();
-        }, 1200);
+          var rootEl = document.getElementById('root');
+          if (!window.__SUGOROKU_MOUNTED__ && (!rootEl || rootEl.childNodes.length === 0)) {
+            loadStaticFallback();
+          }
+        }, 8000);
       })();
     </script>
   </body>

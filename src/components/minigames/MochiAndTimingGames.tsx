@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CHARACTERS } from '../../game/boardData';
-import { sound } from '../../game/sound';
 import { CpuDifficulty, PlayerState } from '../../game/types';
 import { createCharacterPawnGroup } from '../../three/models';
 import {
@@ -9,7 +8,7 @@ import {
   createDarumaFaceTexture,
   createWoodBoardTexture,
 } from '../../three/textures';
-import { MiniGame3DStage } from './MiniGame3DStage';
+import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 export interface MiniGamePlayProps {
   onFinish: (score: number) => void;
@@ -28,6 +27,7 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [timeLeft, setTimeLeft] = useState(8.0);
   const [count, setCount] = useState(0);
   const [bombActive, setBombActive] = useState(false);
@@ -53,13 +53,13 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
     hammerAnimRef.current = 1.0;
 
     if (bombRef.current) {
-      sound.playFail();
+      sfx.playFail();
       recoilRef.current = 1.0;
       countRef.current = Math.max(0, countRef.current - 3);
       setCount(countRef.current);
       setFeedback('ドカン！ -3回！');
     } else {
-      sound.playDrum('don');
+      sfx.playDrum('don');
       squashRef.current = 1.0;
       countRef.current += 1;
       setCount(countRef.current);
@@ -340,6 +340,7 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [targetSec] = useState(() => [4.5, 5.0, 5.5, 6.0][Math.floor(Math.random() * 4)]);
   const [elapsed, setElapsed] = useState(0);
   const [stoppedTime, setStoppedTime] = useState<number | null>(null);
@@ -374,8 +375,8 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
     const diff = Math.abs(finalSec - targetSec);
     const score = Math.max(0, Math.round(100 - diff * 45));
     scoreOutcomeRef.current = score;
-    if (score >= 80) sound.playSuccess();
-    else sound.playStep();
+    if (score >= 80) sfx.playSuccess();
+    else sfx.playStep();
     finishTimerRef.current = window.setTimeout(
       () => finishRef.current(score),
       Math.max(300, Math.round(1300 / timeScaleRef.current)),
@@ -589,6 +590,7 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [round, setRound] = useState(0);
   const [pos, setPos] = useState(50);
   const [score, setScore] = useState(0);
@@ -622,15 +624,15 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
     if (dist <= 4.5) {
       gained = 30;
       success = true;
-      sound.playSuccess();
+      sfx.playSuccess();
       setMessage('ドンピシャ大成功！ +30点');
     } else if (dist <= half) {
       gained = 20;
       success = true;
-      sound.playDrum('ka');
+      sfx.playDrum('ka');
       setMessage('ナイス一撃！ +20点');
     } else {
-      sound.playFail();
+      sfx.playFail();
       wobbleRef.current = 1.0;
       setMessage('ズレた！だるまグラグラ…');
     }

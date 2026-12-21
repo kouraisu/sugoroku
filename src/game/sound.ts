@@ -650,3 +650,10 @@ class SoundEngine {
 }
 
 export const sound = new SoundEngine();
+
+export const silentSound: SoundEngine = new Proxy(sound, {
+  get(_target, prop) {
+    if (prop === 'isMuted') return () => true;
+    return () => {};
+  },
+});

@@ -14,7 +14,7 @@ import { getDiceEulerForValue } from '../../three/boardLayout';
 import { createCharacterPawnGroup, createDiceAssembly } from '../../three/models';
 import { createContactShadowTexture, createDiceMaterials } from '../../three/textures';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
-import { MiniGame3DStage } from './MiniGame3DStage';
+import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 /* 8. ハイ＆ロー！丁半ダイス (3D) */
 export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({
@@ -24,6 +24,7 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [round, setRound] = useState(1);
   const [score, setScore] = useState(0);
   const [dice, setDice] = useState<[number, number] | null>(null);
@@ -67,13 +68,13 @@ export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({
     }
 
     if (won) {
-      sound.playSuccess();
+      sfx.playSuccess();
       outcomeRef.current = 'win';
       scoreRef.current += pts;
       setScore(scoreRef.current);
       setResultMsg(`出目 ${d1}+${d2}=${sum}！的中 +${pts}点！`);
     } else {
-      sound.playFail();
+      sfx.playFail();
       outcomeRef.current = 'lose';
       setResultMsg(`出目 ${d1}+${d2}=${sum}…残念ハズレ！`);
     }
@@ -302,6 +303,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [timeLeft, setTimeLeft] = useState(TAIKO_DURATION);
@@ -322,7 +324,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
 
   const hitDrum = (kind: 'don' | 'ka') => {
     if (finishedRef.current) return;
-    sound.playDrum(kind);
+    sfx.playDrum(kind);
     bachiHitRef.current[kind] = 1.0;
     if (isCpuControlled) {
       setCpuHitKind(kind);
@@ -346,7 +348,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
       setCombo(0);
       scoreRef.current = Math.max(0, scoreRef.current - 4);
       setScore(scoreRef.current);
-      sound.playMinus();
+      sfx.playMinus();
       setJudge('空振り / 逆色！ -4');
     }
   };

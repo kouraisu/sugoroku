@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CHARACTERS } from '../../game/boardData';
-import { sound } from '../../game/sound';
 import { createCharacterPawnGroup } from '../../three/models';
 import {
   createContactShadowTexture,
@@ -10,7 +9,7 @@ import {
   createWoodBoardTexture,
 } from '../../three/textures';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
-import { MiniGame3DStage } from './MiniGame3DStage';
+import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 /* 4. 落ちてくる小判キャッチ (3D) */
 interface FallingItem3D {
@@ -29,6 +28,7 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(12.0);
   const basketXRef = useRef(0); // -4.4 .. 4.4
@@ -285,15 +285,15 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
                   if (it.kind === 'koban') {
                     scoreRef.current += 10;
                     catchBounceRef.current = 0.7;
-                    sound.playCoin();
+                    sfx.playCoin();
                   } else if (it.kind === 'daruma') {
                     scoreRef.current += 25;
                     catchBounceRef.current = 1.0;
-                    sound.playSuccess();
+                    sfx.playSuccess();
                   } else {
                     scoreRef.current = Math.max(0, scoreRef.current - 15);
                     hurtRecoilRef.current = 1.0;
-                    sound.playMinus();
+                    sfx.playMinus();
                   }
                   setScore(scoreRef.current);
                   scene.remove(it.mesh, it.shadow);
@@ -328,6 +328,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [round, setRound] = useState(1);
   const [stage, setStage] = useState<'wait' | 'ready' | 'done'>('wait');
   const [totalScore, setTotalScore] = useState(0);
@@ -383,7 +384,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
     }
 
     if (stageRef.current === 'wait') {
-      sound.playFail();
+      sfx.playFail();
       stageRef.current = 'done';
       setStage('done');
       phaseTimerRef.current = 0;
@@ -397,7 +398,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
       setStage('done');
       phaseTimerRef.current = 0;
       dashRef.current = 1.0;
-      sound.playSuccess();
+      sfx.playSuccess();
       setFeedback(`${ms}ms で抜刀！ +${pts}点`);
     }
   };
@@ -423,7 +424,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
           stageRef.current = 'ready';
           setStage('ready');
           readyElapsedRef.current = 0;
-          sound.playDrum('ka');
+          sfx.playDrum('ka');
           setFeedback('今だ！！抜け！！');
         }
       } else if (stageRef.current === 'ready') {
@@ -613,6 +614,7 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [round, setRound] = useState(1);
   const [targetOrder, setTargetOrder] = useState<string[]>([]);
   const [userInput, setUserInput] = useState<string[]>([]);
@@ -661,7 +663,7 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({
   const pickSushiRef = useRef<(id: string) => void>(() => {});
   const pickSushi = (id: string) => {
     if (phaseRef.current !== 'input') return;
-    sound.playStep();
+    sfx.playStep();
     chefBounceRef.current = 0.85;
     if (isCpuControlled) {
       setCpuPickedId(id);
@@ -684,10 +686,10 @@ export const SushiMemoryGame: React.FC<MiniGamePlayProps> = ({
       setScore(scoreRef.current);
       if (perfect) {
         chefBounceRef.current = 1.35;
-        sound.playSuccess();
+        sfx.playSuccess();
         setRoundFeedback(`全問正解！パーフェクト +${roundDelta}点`);
       } else {
-        sound.playMinus();
+        sfx.playMinus();
         setRoundFeedback(`正解${correctCount} / ミス${wrongCount} (${roundDelta >= 0 ? '+' : ''}${roundDelta}点)`);
       }
       phaseRef.current = 'feedback';
@@ -934,6 +936,7 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [stage, setStage] = useState(1);
   const [timeLeft, setTimeLeft] = useState(15.0);
   const [grid, setGrid] = useState<{ chars: string[]; oddIdx: number }>({ chars: [], oddIdx: 0 });
@@ -967,7 +970,7 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({
   const handlePick = (idx: number) => {
     if (finishedRef.current) return;
     if (idx === gridRef.current.oddIdx) {
-      sound.playSuccess();
+      sfx.playSuccess();
       cheerRef.current = 1.0;
       scoreRef.current += 35;
       setScore(scoreRef.current);
@@ -978,7 +981,7 @@ export const KanjiHuntGame: React.FC<MiniGamePlayProps> = ({
         buildStage(stageRef.current + 1);
       }
     } else {
-      sound.playMinus();
+      sfx.playMinus();
       scoreRef.current = Math.max(0, scoreRef.current - 5);
       setScore(scoreRef.current);
     }

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CHARACTERS, CHARACTER_ORDER } from '../../game/boardData';
-import { sound } from '../../game/sound';
 import { createCharacterPawnGroup } from '../../three/models';
 import {
   createContactShadowTexture,
@@ -9,7 +8,7 @@ import {
   createWoodBoardTexture,
 } from '../../three/textures';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
-import { MiniGame3DStage } from './MiniGame3DStage';
+import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 /* 11. トロッコ分岐チャレンジ (連続走行・即終了サバイバル) */
 type TrackOutcome = 'gold' | 'safe' | 'trap';
@@ -43,6 +42,7 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [forkNum, setForkNum] = useState(1);
   const [score, setScore] = useState(0);
   const [selectedLane, setSelectedLane] = useState<number>(1);
@@ -73,7 +73,7 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
     if (lane === laneRef.current) return;
     laneRef.current = lane;
     setSelectedLane(lane);
-    sound.playClick();
+    sfx.playClick();
   };
   const setLaneRef = useRef(setLane);
   setLaneRef.current = setLane;
@@ -359,7 +359,7 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
                   shake = 0.75;
                   flashKindRef.current = 'trap';
                   setCrashed(true);
-                  sound.playFail();
+                  sfx.playFail();
                   setStatusMsg(`落石ヒット！即終了！！ 最終得点 ${scoreRef.current}点`);
                   return;
                 }
@@ -370,17 +370,17 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
                 flashKindRef.current = hit;
                 flashTimerRef.current = 0.55;
                 if (hit === 'gold') {
-                  sound.playSuccess();
+                  sfx.playSuccess();
                   setStatusMsg(`黄金ルート突破！+${gain}点！次の分岐が来るぞ！`);
                 } else {
-                  sound.playCoin();
+                  sfx.playCoin();
                   setStatusMsg(`セーフ！+${gain}点！加速して次の分岐へ！`);
                 }
 
                 if (forkNumRef.current >= MAX_FORKS) {
                   clearedAllRef.current = true;
                   crashTimerRef.current = 0;
-                  sound.playFanfare();
+                  sfx.playFanfare();
                   setStatusMsg(`全${MAX_FORKS}分岐ノーミス完全制覇！！`);
                   return;
                 }
@@ -464,6 +464,7 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ballCount, setBallCount] = useState(2);
   const [statusMsg, setStatusMsg] = useState(
@@ -625,7 +626,7 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
               if (spawnTimer >= 2.0 && balls.length < 11) {
                 spawnTimer = 0;
                 spawnBall();
-                sound.playDrum('ka');
+                sfx.playDrum('ka');
               }
 
               // Player or Real AI movement
@@ -720,7 +721,7 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
                 // Collision with player pawn
                 if (Math.hypot(b.x - p.x, b.z - p.z) < b.radius + DODGE_PAWN_RADIUS) {
                   finishedRef.current = true;
-                  sound.playFail();
+                  sfx.playFail();
                   const finalScore = Math.round(gameTime * 10);
                   setStatusMsg(`直撃！！ ${gameTime.toFixed(1)}秒 生存 (${finalScore}点)`);
                   finishRef.current(finalScore);
@@ -730,7 +731,7 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
 
               if (gameTime >= DODGE_MAX_TIME) {
                 finishedRef.current = true;
-                sound.playSuccess();
+                sfx.playSuccess();
                 setStatusMsg(`完全回避クリア！！ 25.0秒 生存 (250点)`);
                 finishRef.current(250);
               }
@@ -797,6 +798,7 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [timeLeft, setTimeLeft] = useState(SHOOT_DURATION);
   const [score, setScore] = useState(0);
   const [lastHit, setLastHit] = useState(
@@ -1146,7 +1148,7 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
               if (md <= m.radius) {
                 m.spinAnim = 1.0;
                 corkEnd.set(m.x, m.baseY + 0.62, m.z);
-                sound.playDiceTick();
+                sfx.playDiceTick();
                 setLastHit(mobQuotes[Math.floor(Math.random() * mobQuotes.length)]);
                 return;
               }
@@ -1169,20 +1171,20 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
               best.hitAnim = 1.0;
               if (best.kind === 'maneki') {
                 scoreRef.current += 35;
-                sound.playSuccess();
+                sfx.playSuccess();
                 setLastHit('金の招き猫ヒット！ +35点！！');
               } else if (best.kind === 'bomb') {
                 scoreRef.current = Math.max(0, scoreRef.current - 15);
-                sound.playMinus();
+                sfx.playMinus();
                 setLastHit('爆弾に当たった！ -15点…');
               } else {
                 scoreRef.current += 15;
-                sound.playCoin();
+                sfx.playCoin();
                 setLastHit(best.kind === 'daruma' ? 'ダルマ命中！ +15点' : '小判命中！ +15点');
               }
               setScore(scoreRef.current);
             } else {
-              sound.playStep();
+              sfx.playStep();
             }
           };
 
@@ -1338,7 +1340,7 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
                     }
                     s.corkStart.set(s.x, 0.55, s.z - 0.45);
                     s.corkEnd.set(tx, ty, tz);
-                    sound.playDiceTick();
+                    sfx.playDiceTick();
                   }
 
                   s.x = THREE.MathUtils.lerp(s.x, s.targetX, 1 - Math.exp(-5 * dt));
@@ -1408,7 +1410,7 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
 
                 if (rem <= 0) {
                   finishedRef.current = true;
-                  sound.playSuccess();
+                  sfx.playSuccess();
                   finishRef.current(scoreRef.current);
                 }
               },

@@ -38,6 +38,7 @@ import {
   GoldfishScoopGame,
   WhackTanukiGame,
 } from './minigames/ExtraFestivalGames';
+import { MiniGameDisplayContext } from './minigames/MiniGame3DStage';
 
 interface MiniGameModalProps {
   miniGameId: MiniGameId;
@@ -45,6 +46,7 @@ interface MiniGameModalProps {
   isPracticeMode: boolean;
   cpuDifficulty: CpuDifficulty;
   duelConfig?: DuelConfig | null;
+  topBanner?: React.ReactNode;
   onCompleteBoardMiniGame: (results: MiniGameParticipantResult[]) => void;
   onCompleteDuel?: (winnerId: number | null, scores: Record<number, number>) => void;
   onClosePractice: () => void;
@@ -58,6 +60,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   isPracticeMode,
   cpuDifficulty,
   duelConfig = null,
+  topBanner = null,
   onCompleteBoardMiniGame,
   onCompleteDuel,
   onClosePractice,
@@ -94,7 +97,21 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     [isPracticeMode, effectivePlayers],
   );
 
-  const [step, setStep] = useState<'intro' | 'playing' | 'cpu_watch' | 'results'>('intro');
+  const isSimultaneousSoloMode =
+    !isPracticeMode &&
+    !isSharedAllPlayerGame &&
+    humanPlayers.length === 1 &&
+    cpuPlayers.length > 0;
+  const isSimultaneousAllCpuMode =
+    !isPracticeMode &&
+    !isSharedAllPlayerGame &&
+    humanPlayers.length === 0 &&
+    cpuPlayers.length > 1;
+  const isSimultaneousMode = isSimultaneousSoloMode || isSimultaneousAllCpuMode;
+
+  const [step, setStep] = useState<'intro' | 'playing' | 'simultaneous' | 'cpu_watch' | 'results'>(
+    'intro',
+  );
   const [humanIdx, setHumanIdx] = useState(0);
   const [cpuWatchIdx, setCpuWatchIdx] = useState(0);
   const [watchSpeed, setWatchSpeed] = useState<WatchSpeed>(1);
@@ -108,6 +125,8 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   const nextCpuTimerRef = useRef<number | null>(null);
   const watchSpeedRef = useRef<WatchSpeed>(1);
   watchSpeedRef.current = watchSpeed;
+  const liveScoresRef = useRef<Record<number, number>>({});
+  const finishAllScheduledRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -186,6 +205,25 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     }, delay);
   };
 
+  const handleSimultaneousFinish = (actorId: number, score: number) => {
+    if (liveScoresRef.current[actorId] !== undefined) return;
+    const updatedScores = {
+      ...liveScoresRef.current,
+      [actorId]: score,
+    };
+    liveScoresRef.current = updatedScores;
+    setScoresByPlayerId(updatedScores);
+
+    const allDone = effectivePlayers.every((p) => updatedScores[p.id] !== undefined);
+    if (allDone && !finishAllScheduledRef.current) {
+      finishAllScheduledRef.current = true;
+      if (nextCpuTimerRef.current !== null) clearTimeout(nextCpuTimerRef.current);
+      nextCpuTimerRef.current = window.setTimeout(() => {
+        finishAndShowResults(updatedScores);
+      }, 650);
+    }
+  };
+
   const handleAllParticipantsFinish = (allScores: Record<number, number>) => {
     const activeRoster = isPracticeMode ? balloonParticipants : effectivePlayers;
     const resolved = resolveMiniGameRewards(activeRoster, allScores);
@@ -256,6 +294,10 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
 
   const resultRoster = isSharedAllPlayerGame && isPracticeMode ? balloonParticipants : effectivePlayers;
   const headerActor = step === 'cpu_watch' && currentCpu ? currentCpu : currentHuman;
+  const humanDoneInSim =
+    isSimultaneousSoloMode && scoresByPlayerId[currentHuman.id] !== undefined;
+  const remainingCpuCount = cpuPlayers.filter((p) => scoresByPlayerId[p.id] === undefined).length;
+  const isWideModal = step === 'simultaneous';
 
   return (
     <div
@@ -264,11 +306,15 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
       aria-label={`ミニゲーム: ${meta.title}`}
       data-testid="minigame-modal"
       data-minigame-id={miniGameId}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4"
     >
-      <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 md:p-6 shadow-2xl">
+      <div
+        className={`w-full ${
+          isWideModal ? 'max-w-6xl p-3 sm:p-4' : 'max-w-3xl p-4 md:p-5'
+        } max-h-[95vh] overflow-y-auto rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] shadow-2xl transition-all`}
+      >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#1F2421]/10">
+        <div className={`flex items-start justify-between gap-4 border-b border-[#1F2421]/10 ${isWideModal ? 'pb-2' : 'pb-3'}`}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#1D4E89]">
               {isDuelMode && (
@@ -296,7 +342,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
             </h2>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {!isSharedAllPlayerGame && headerActor && (
+            {!isSharedAllPlayerGame && step !== 'simultaneous' && headerActor && (
               <div
                 className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 ${
                   step === 'cpu_watch'
@@ -332,13 +378,19 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
           </div>
         </div>
 
+        {topBanner && <div className="mt-3">{topBanner}</div>}
+
         {/* Intro Screen */}
         {step === 'intro' && (
           <div className="py-5 space-y-4 text-center">
-            {isSharedAllPlayerGame ? (
+            {isSharedAllPlayerGame || isSimultaneousMode ? (
               <div className="inline-flex items-center gap-2 rounded-xl border border-[#2E7D5B]/30 bg-[#E8F3EE] px-4 py-2 text-sm font-black text-[#1B5E42]">
                 <Users className="h-4 w-4" />
-                <span>全員同時参加バトル！（{balloonParticipants.length}人）</span>
+                <span>
+                  {isSharedAllPlayerGame
+                    ? `全員同時参加バトル！（${balloonParticipants.length}人）`
+                    : `全員同時バトル！時間短縮モード（${effectivePlayers.length}人）`}
+                </span>
               </div>
             ) : (
               <div className="inline-flex items-center gap-3 rounded-2xl border-2 border-[#D9381E]/30 bg-[#FEF2EE] px-4 py-2">
@@ -377,7 +429,17 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
               data-testid="minigame-start-btn"
               onClick={() => {
                 sound.playClick();
-                if (!isSharedAllPlayerGame && humanPlayers.length === 0 && cpuPlayers.length > 0) {
+                if (isSimultaneousMode) {
+                  liveScoresRef.current = {};
+                  finishAllScheduledRef.current = false;
+                  setScoresByPlayerId({});
+                  setWatchSpeed(1);
+                  setStep('simultaneous');
+                } else if (
+                  !isSharedAllPlayerGame &&
+                  humanPlayers.length === 0 &&
+                  cpuPlayers.length > 0
+                ) {
                   setCpuWatchIdx(0);
                   setCpuFinishedFlash(null);
                   setStep('cpu_watch');
@@ -389,9 +451,12 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
             >
               <Play className="h-5 w-5 fill-current" />
               <span>
-                {!isSharedAllPlayerGame && humanPlayers.length === 0
-                  ? 'AI実プレイを観戦する！'
-                  : 'チャレンジ開始！'}
+                {isSimultaneousAllCpuMode ||
+                (!isSharedAllPlayerGame && humanPlayers.length === 0)
+                  ? '全員のAI実プレイを観戦！'
+                  : isSimultaneousSoloMode
+                    ? '全員同時にチャレンジ開始！'
+                    : 'チャレンジ開始！'}
               </span>
             </button>
           </div>
@@ -405,6 +470,265 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
               `${miniGameId}-human-${currentHuman.id}-${humanIdx}-${practiceRunKey}`,
               false,
               handleHumanFinish,
+            )}
+          </div>
+        )}
+
+        {/* Simultaneous Split-View Mode (Solo 1 Human + CPUs, OR All-CPU watch!) */}
+        {step === 'simultaneous' && (
+          <div className="pt-2.5 pb-0.5 space-y-2" data-testid="simultaneous-minigame-grid">
+            {/* Compact Live Scoreboard + Speed Control */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2E7D5B]/30 bg-[#E8F3EE]/70 px-3 py-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {effectivePlayers.map((p) => {
+                  const rec = scoresByPlayerId[p.id];
+                  const char = CHARACTERS[p.characterId];
+                  return (
+                    <div
+                      key={p.id}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
+                        rec !== undefined
+                          ? 'border-[#2E7D5B]/40 bg-white text-[#1B5E42]'
+                          : !p.isCpu
+                            ? 'border-[#D9381E]/45 bg-[#FEF2EE] text-[#B82810]'
+                            : 'border-[#0EA5E9]/35 bg-[#F0F9FF] text-[#0369A1]'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: char.color }}
+                      />
+                      <span>{p.name}</span>
+                      <span className="font-num font-black">
+                        {rec !== undefined ? `${rec}${meta.scoreUnit}` : 'プレイ中'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(isSimultaneousAllCpuMode || (humanDoneInSim && remainingCpuCount > 0)) && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0369A1]">
+                    <FastForward className="h-3.5 w-3.5" />
+                    <span>CPU速度</span>
+                  </span>
+                  <div className="flex items-center gap-0.5 rounded-lg border border-[#0EA5E9]/35 bg-white p-0.5">
+                    {([1, 2, 4] as const).map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        data-testid={`cpu-speed-${spd}`}
+                        onClick={() => {
+                          sound.playClick();
+                          setWatchSpeed(spd);
+                        }}
+                        className={`rounded-md px-2 py-0.5 text-xs font-black transition-colors cursor-pointer ${
+                          watchSpeed === spd
+                            ? 'bg-[#0284C7] text-white shadow-sm'
+                            : 'text-[#0284C7] hover:bg-[#E0F2FE]'
+                        }`}
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {isSimultaneousSoloMode ? (
+              <div
+                className={`grid gap-2.5 items-start ${
+                  cpuPlayers.length === 1
+                    ? 'grid-cols-1 lg:grid-cols-2'
+                    : 'grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]'
+                }`}
+              >
+                {/* Human's full playable stage */}
+                <div className="rounded-2xl border-2 border-[#D9381E]/40 bg-white p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#1F2421]/10">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src={CHARACTER_AVATARS[currentHuman.characterId]}
+                        alt={currentHuman.name}
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-7 rounded-full border-2 object-cover shrink-0"
+                        style={{ borderColor: CHARACTERS[currentHuman.characterId].color }}
+                      />
+                      <span className="text-xs sm:text-sm font-black text-[#1F2421] truncate">
+                        {currentHuman.name === 'あなた' ? 'あなた' : `あなた · ${currentHuman.name}`}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-black text-[#D9381E] shrink-0">
+                      {scoresByPlayerId[currentHuman.id] !== undefined
+                        ? `完了 ${scoresByPlayerId[currentHuman.id]}${meta.scoreUnit}`
+                        : '操作中'}
+                    </span>
+                  </div>
+
+                  {scoresByPlayerId[currentHuman.id] !== undefined ? (
+                    <div className="flex flex-col items-center justify-center rounded-xl border-2 border-[#D99B26] bg-[#FEF6E4] py-14 text-center space-y-1.5">
+                      <div className="text-xs font-black text-[#8A5B06]">フィニッシュ！</div>
+                      <div className="font-num text-5xl font-black text-[#D9381E]">
+                        {scoresByPlayerId[currentHuman.id]}
+                        <span className="ml-1 text-lg text-[#57605A]">{meta.scoreUnit}</span>
+                      </div>
+                      {remainingCpuCount > 0 && (
+                        <div className="pt-2 text-xs font-bold text-[#0369A1]">
+                          残りCPU {remainingCpuCount}人の決着を待機中…（右上で加速できます）
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <MiniGameDisplayContext.Provider value={{ compact: false, muteSfx: false }}>
+                      {renderMiniGameForActor(
+                        currentHuman,
+                        `${miniGameId}-sim-human-${currentHuman.id}`,
+                        false,
+                        (sc) => handleSimultaneousFinish(currentHuman.id, sc),
+                      )}
+                    </MiniGameDisplayContext.Provider>
+                  )}
+                </div>
+
+                {/* Live compact CPU opponents column */}
+                <div
+                  className={
+                    cpuPlayers.length === 1
+                      ? 'space-y-2'
+                      : 'grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2'
+                  }
+                >
+                  {cpuPlayers.map((cpu) => {
+                    const rec = scoresByPlayerId[cpu.id];
+                    const isCompactCpu = cpuPlayers.length > 1;
+                    return (
+                      <div
+                        key={cpu.id}
+                        data-testid={`sim-cpu-card-${cpu.id}`}
+                        className={`rounded-xl border-2 px-2 py-1.5 space-y-1 ${
+                          rec !== undefined
+                            ? 'border-[#2E7D5B]/45 bg-[#E8F3EE]/60'
+                            : 'border-[#0EA5E9]/40 bg-[#F0F9FF]/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <img
+                              src={CHARACTER_AVATARS[cpu.characterId]}
+                              alt={cpu.name}
+                              referrerPolicy="no-referrer"
+                              className="h-5 w-5 rounded-full border object-cover shrink-0"
+                              style={{ borderColor: CHARACTERS[cpu.characterId].color }}
+                            />
+                            <span className="text-xs font-black text-[#0F172A] truncate">
+                              {cpu.name}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-black shrink-0 ${
+                              rec !== undefined ? 'text-[#1B5E42]' : 'text-[#0284C7]'
+                            }`}
+                          >
+                            {rec !== undefined ? `${rec}${meta.scoreUnit}` : 'AI同時中'}
+                          </span>
+                        </div>
+
+                        {rec !== undefined ? (
+                          <div className="flex flex-col items-center justify-center rounded-lg border border-[#D99B26]/50 bg-[#FEF6E4] py-4 text-center">
+                            <div className="text-[10px] font-black text-[#8A5B06]">フィニッシュ</div>
+                            <div className="font-num text-xl font-black text-[#D9381E]">
+                              {rec}
+                              <span className="ml-0.5 text-xs text-[#57605A]">
+                                {meta.scoreUnit}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <MiniGameDisplayContext.Provider
+                            value={{ compact: isCompactCpu, muteSfx: true }}
+                          >
+                            <div
+                              className={
+                                isCompactCpu
+                                  ? 'text-[10px] leading-tight [&>div]:space-y-1 [&_p]:hidden [&_button]:hidden [&_span]:text-[10px] [&_.truncate]:max-w-[140px]'
+                                  : ''
+                              }
+                            >
+                              {renderMiniGameForActor(
+                                cpu,
+                                `${miniGameId}-sim-cpu-${cpu.id}`,
+                                true,
+                                (sc) => handleSimultaneousFinish(cpu.id, sc),
+                              )}
+                            </div>
+                          </MiniGameDisplayContext.Provider>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* All-CPU Watch: clean 2x2 simultaneous grid */
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {cpuPlayers.map((cpu, idx) => {
+                  const rec = scoresByPlayerId[cpu.id];
+                  return (
+                    <div
+                      key={cpu.id}
+                      data-testid={`sim-cpu-card-${cpu.id}`}
+                      className={`rounded-xl border-2 p-2.5 space-y-1.5 ${
+                        rec !== undefined
+                          ? 'border-[#2E7D5B]/45 bg-[#E8F3EE]/60'
+                          : 'border-[#0EA5E9]/40 bg-[#F0F9FF]/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img
+                            src={CHARACTER_AVATARS[cpu.characterId]}
+                            alt={cpu.name}
+                            referrerPolicy="no-referrer"
+                            className="h-6 w-6 rounded-full border object-cover shrink-0"
+                            style={{ borderColor: CHARACTERS[cpu.characterId].color }}
+                          />
+                          <span className="text-xs font-black text-[#0F172A] truncate">
+                            {cpu.name}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-black text-[#0284C7] shrink-0">
+                          {rec !== undefined ? `完了 ${rec}${meta.scoreUnit}` : 'AI実プレイ中'}
+                        </span>
+                      </div>
+
+                      {rec !== undefined ? (
+                        <div className="flex flex-col items-center justify-center rounded-lg border border-[#D99B26]/50 bg-[#FEF6E4] py-8 text-center">
+                          <div className="text-xs font-black text-[#8A5B06]">フィニッシュ</div>
+                          <div className="font-num text-3xl font-black text-[#D9381E]">
+                            {rec}
+                            <span className="ml-1 text-sm text-[#57605A]">{meta.scoreUnit}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <MiniGameDisplayContext.Provider
+                          value={{ compact: true, muteSfx: idx !== 0 }}
+                        >
+                          <div className="text-[10px] [&_button]:hidden">
+                            {renderMiniGameForActor(
+                              cpu,
+                              `${miniGameId}-sim-allcpu-${cpu.id}`,
+                              true,
+                              (sc) => handleSimultaneousFinish(cpu.id, sc),
+                            )}
+                          </div>
+                        </MiniGameDisplayContext.Provider>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}

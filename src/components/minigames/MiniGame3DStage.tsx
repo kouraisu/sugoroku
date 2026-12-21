@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { silentSound, sound } from '../../game/sound';
 
 export interface MiniGame3DContext {
   scene: THREE.Scene;
@@ -26,19 +27,42 @@ interface MiniGame3DStageProps {
   onSetup: (ctx: MiniGame3DContext) => MiniGame3DHooks;
 }
 
+let cachedIsSoftwareGl: boolean | null = null;
+
 function detectSoftwareWebGL(): boolean {
+  if (cachedIsSoftwareGl !== null) return cachedIsSoftwareGl;
   try {
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2');
-    if (!gl) return true;
+    if (!gl) {
+      cachedIsSoftwareGl = true;
+      return true;
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) ?? '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    cachedIsSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return cachedIsSoftwareGl;
   } catch {
+    cachedIsSoftwareGl = true;
     return true;
   }
+}
+
+export interface MiniGameDisplayOptions {
+  compact: boolean;
+  muteSfx: boolean;
+}
+
+export const MiniGameDisplayContext = React.createContext<MiniGameDisplayOptions>({
+  compact: false,
+  muteSfx: false,
+});
+
+export function useMiniGameSfx() {
+  const { muteSfx } = React.useContext(MiniGameDisplayContext);
+  return muteSfx ? silentSound : sound;
 }
 
 export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
@@ -49,6 +73,7 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
   timeScale = 1,
   onSetup,
 }) => {
+  const { compact } = React.useContext(MiniGameDisplayContext);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const setupRef = useRef(onSetup);
   setupRef.current = onSetup;
@@ -60,8 +85,9 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
-    const width = container.clientWidth || 560;
-    const height = container.clientHeight || 280;
+    const lightweight = isSoftwareGl || compact;
+    const width = container.clientWidth || (compact ? 300 : 560);
+    const height = container.clientHeight || (compact ? 120 : 280);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(skyHex);
@@ -71,15 +97,16 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
     camera.lookAt(0, 0.8, 0);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !lightweight,
       powerPreference: 'high-performance',
+      preserveDrawingBuffer: true,
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(lightweight ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !lightweight;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -98,7 +125,7 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xfff5db, 1.05);
     keyLight.position.set(6, 11, 7);
-    keyLight.castShadow = !isSoftwareGl;
+    keyLight.castShadow = !lightweight;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 32;
@@ -151,13 +178,19 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
 
+    let lastW = width;
+    let lastH = height;
     const onResize = () => {
       if (!container) return;
-      const w = container.clientWidth || 560;
-      const h = container.clientHeight || 280;
+      const w = container.clientWidth || (compact ? 300 : 560);
+      const h = container.clientHeight || (compact ? 80 : 280);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      renderer.render(scene, camera);
     };
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(container);
@@ -214,6 +247,9 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
       }
     }
 
+    hooks.onFrame(0.001, 0);
+    renderer.render(scene, camera);
+    renderer.domElement.dataset.rendered = '1';
     frameId = requestAnimationFrame(loop);
 
     return () => {
@@ -233,14 +269,18 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [skyHex]);
+  }, [skyHex, compact]);
+
+  const stageClass = compact
+    ? 'h-20 w-full pointer-events-none'
+    : className;
 
   return (
     <div
       ref={mountRef}
       data-testid={testId}
       aria-label={ariaLabel}
-      className={`relative overflow-hidden rounded-2xl border-2 border-[#1F2421] bg-[#E0F2FE] shadow-inner select-none ${className}`}
+      className={`relative overflow-hidden rounded-xl border-2 border-[#1F2421] bg-[#E0F2FE] shadow-inner select-none ${stageClass}`}
     />
   );
 };

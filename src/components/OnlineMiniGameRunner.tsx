@@ -27,12 +27,46 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
 
   if (!submitted) {
     const soloRoster: PlayerState[] = [{ ...myPlayer, isCpu: false }];
+    const liveStatusBanner = (
+      <div
+        data-testid="online-live-status-bar"
+        className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-[#0EA5E9]/35 bg-[#F0F9FF] px-3 py-2"
+      >
+        <span className="text-[11px] font-black text-[#0369A1] mr-1">全員同時対戦中</span>
+        {humanSeats.map((p) => {
+          const sub = roundScores.find((s) => s.uid === p.ownerUid);
+          const isMe = p.ownerUid === myPlayer.ownerUid;
+          return (
+            <span
+              key={p.ownerUid}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
+                sub
+                  ? 'border-[#10B981]/40 bg-white text-[#1B5E42]'
+                  : isMe
+                    ? 'border-[#D9381E]/40 bg-[#FEF2EE] text-[#B82810]'
+                    : 'border-[#CBD5E1] bg-white text-[#475569]'
+              }`}
+            >
+              <span
+                className="h-2 w-2 rounded-full shrink-0"
+                style={{ backgroundColor: CHARACTERS[p.characterId].color }}
+              />
+              <span>{p.name}</span>
+              <span className="font-num font-black">
+                {sub ? `${sub.score}${meta.scoreUnit}` : 'プレイ中'}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    );
     return (
       <MiniGameModal
         miniGameId={miniGameId}
         players={soloRoster}
         isPracticeMode={false}
         cpuDifficulty="normal"
+        topBanner={liveStatusBanner}
         onCompleteBoardMiniGame={(results: MiniGameParticipantResult[]) => {
           onSubmitScore(results[0]?.score ?? 0);
         }}

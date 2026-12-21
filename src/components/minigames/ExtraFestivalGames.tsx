@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CHARACTERS, CHARACTER_ORDER } from '../../game/boardData';
-import { sound } from '../../game/sound';
 import { createCharacterPawnGroup } from '../../three/models';
 import { createContactShadowTexture, createWoodBoardTexture } from '../../three/textures';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
-import { MiniGame3DStage } from './MiniGame3DStage';
+import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 /* 14. 大縄跳び！タイミングジャンプ (即終了サバイバル) */
 const ROPE_MAX_JUMPS = 25;
@@ -18,6 +17,7 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [jumps, setJumps] = useState(0);
   const [score, setScore] = useState(0);
   const [statusMsg, setStatusMsg] = useState(
@@ -166,7 +166,7 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
             if (!grounded || finishedRef.current) return;
             grounded = false;
             vy = 7.6;
-            sound.playStep();
+            sfx.playStep();
           };
 
           const rollNextAiDecision = () => {
@@ -251,7 +251,7 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
                 if (py < 0.36) {
                   // Tripped! Instant game over!
                   finishedRef.current = true;
-                  sound.playFail();
+                  sfx.playFail();
                   const finalScore = jumpsRef.current * ROPE_POINTS_PER_JUMP;
                   setStatusMsg(`引っかかった！！ ${jumpsRef.current}回クリア (${finalScore}点)`);
                   finishRef.current(finalScore);
@@ -262,7 +262,7 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
                 const newScore = jumpsRef.current * ROPE_POINTS_PER_JUMP;
                 setJumps(jumpsRef.current);
                 setScore(newScore);
-                sound.playCoin();
+                sfx.playCoin();
                 angularSpeed = Math.min(6.1, 2.65 + jumpsRef.current * 0.145);
                 setStatusMsg(
                   jumpsRef.current % 5 === 0
@@ -273,7 +273,7 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
 
                 if (jumpsRef.current >= ROPE_MAX_JUMPS) {
                   finishedRef.current = true;
-                  sound.playSuccess();
+                  sfx.playSuccess();
                   setStatusMsg(`完全制覇！！ 25回連続クリア (200点)`);
                   finishRef.current(ROPE_MAX_JUMPS * ROPE_POINTS_PER_JUMP);
                   return;
@@ -334,6 +334,7 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [timeLeft, setTimeLeft] = useState(SCOOP_DURATION);
   const [score, setScore] = useState(0);
   const [poiHp, setPoiHp] = useState(3);
@@ -542,10 +543,10 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
               scoreRef.current += caught.points;
               setScore(scoreRef.current);
               if (caught.kind === 'gold') {
-                sound.playSuccess();
+                sfx.playSuccess();
                 setStatusMsg(`金の金魚ゲット！！ +${caught.points}点！`);
               } else {
-                sound.playCoin();
+                sfx.playCoin();
                 setStatusMsg(`${caught.kind === 'red' ? '赤' : '黒'}の金魚をすくった！ +${caught.points}点`);
               }
               spawnFish();
@@ -553,11 +554,11 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
               hpRef.current = Math.max(0, hpRef.current - 1);
               setPoiHp(hpRef.current);
               poiPaperMat.opacity = 0.18 + (hpRef.current / 3) * 0.37;
-              sound.playMinus();
+              sfx.playMinus();
               setStatusMsg(hpRef.current <= 0 ? 'ポイが破れた！！終了！' : `空振り…ポイ耐久残り${hpRef.current}`);
               if (hpRef.current <= 0) {
                 finishedRef.current = true;
-                sound.playFail();
+                sfx.playFail();
                 finishRef.current(scoreRef.current);
               }
             }
@@ -681,7 +682,7 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
 
               if (rem <= 0) {
                 finishedRef.current = true;
-                sound.playSuccess();
+                sfx.playSuccess();
                 finishRef.current(scoreRef.current);
               }
             },
@@ -726,6 +727,7 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
   cpuDifficulty = 'normal',
   timeScale = 1,
 }) => {
+  const sfx = useMiniGameSfx();
   const [timeLeft, setTimeLeft] = useState(WHACK_DURATION);
   const [score, setScore] = useState(0);
   const [statusMsg, setStatusMsg] = useState(
@@ -896,22 +898,22 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
             malletSwing = 1.0;
 
             if (slot.state !== 'up' || slot.height < 0.35) {
-              sound.playStep();
+              sfx.playStep();
               return;
             }
             slot.state = 'hidden';
             slot.hitFlash = 1.0;
             if (slot.kind === 'kitsune_gold') {
               scoreRef.current += 35;
-              sound.playSuccess();
+              sfx.playSuccess();
               setStatusMsg('金のキツネヒット！！ +35点！');
             } else if (slot.kind === 'bomb') {
               scoreRef.current = Math.max(0, scoreRef.current - 15);
-              sound.playMinus();
+              sfx.playMinus();
               setStatusMsg('爆弾を叩いた！ -15点…');
             } else {
               scoreRef.current += 15;
-              sound.playDrum('don');
+              sfx.playDrum('don');
               setStatusMsg('タヌキ命中！ +15点');
             }
             setScore(scoreRef.current);
@@ -1038,7 +1040,7 @@ export const WhackTanukiGame: React.FC<MiniGamePlayProps> = ({
 
               if (rem <= 0) {
                 finishedRef.current = true;
-                sound.playSuccess();
+                sfx.playSuccess();
                 finishRef.current(scoreRef.current);
               }
             },
