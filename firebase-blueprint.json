@@ -159,6 +159,11 @@
           "type": "boolean",
           "description": "Whether the player is ready to start."
         },
+        "readyRoundKey": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Active mini-game round key this member has checked into."
+        },
         "joinedAt": {
           "type": "string",
           "format": "date-time",

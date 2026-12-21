@@ -81,6 +81,8 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
   setupRef.current = onSetup;
   const timeScaleRef = useRef(timeScale);
   timeScaleRef.current = timeScale;
+  const isMobileRef = useRef(isMobileMode);
+  isMobileRef.current = isMobileMode;
 
   useEffect(() => {
     const container = mountRef.current;
@@ -166,12 +168,21 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
     };
 
     const handlePointerDown = (ev: PointerEvent) => {
-      if (!hooks.onPointerDown) return;
+      if (isMobileRef.current) {
+        ev.preventDefault();
+      }
       const { x, y } = getNdc(ev);
+      if (isMobileRef.current && hooks.onPointerMove) {
+        hooks.onPointerMove(x, y, camera);
+      }
+      if (!hooks.onPointerDown) return;
       hooks.onPointerDown(x, y, camera);
     };
 
     const handlePointerMove = (ev: PointerEvent) => {
+      if (isMobileRef.current) {
+        ev.preventDefault();
+      }
       if (!hooks.onPointerMove) return;
       const { x, y } = getNdc(ev);
       hooks.onPointerMove(x, y, camera);
@@ -282,7 +293,8 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
       ref={mountRef}
       data-testid={testId}
       aria-label={ariaLabel}
-      className={`relative overflow-hidden rounded-xl border-2 border-[#1F2421] bg-[#E0F2FE] shadow-inner select-none ${isMobileMode ? 'touch-none' : ''} ${stageClass}`}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative overflow-hidden rounded-xl border-2 border-[#1F2421] bg-[#E0F2FE] shadow-inner select-none ${isMobileMode ? 'touch-control-surface' : ''} ${stageClass}`}
     />
   );
 };

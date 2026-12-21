@@ -109,7 +109,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
   const starGoalLeft = Math.max(0, STAR_TARGET_COUNT - Math.max(...players.map((p) => p.stars)));
 
   return (
-    <div className="relative z-10 flex-1 flex flex-col justify-between p-3 md:p-4 pointer-events-none">
+    <div className="relative z-10 flex-1 flex flex-col justify-between p-2.5 sm:p-3 md:p-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pointer-events-none">
       {/* Top Perimeter Standings Bar (compact Wii Party U cards) */}
       <section
         aria-label="プレイヤー状況"
@@ -182,7 +182,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
           onClick={() => setDockCollapsed((v) => !v)}
           aria-expanded={!dockCollapsed}
           aria-label={dockCollapsed ? '操作パネルを表示' : '操作パネルを折りたたむ'}
-          className="mb-1 inline-flex items-center gap-1 rounded-t-xl border border-b-0 border-[#0EA5E9]/30 bg-white/90 px-3 py-0.5 text-[11px] font-bold text-[#0284C7] shadow-sm hover:bg-white"
+          className="mb-1 inline-flex items-center gap-1 rounded-t-xl border border-b-0 border-[#0EA5E9]/30 bg-white/90 px-3.5 py-1 min-h-[34px] text-[11px] font-bold text-[#0284C7] shadow-sm hover:bg-white"
         >
           {dockCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           <span>
@@ -230,7 +230,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
                       type="button"
                       onClick={() => onUseItem(itemId)}
                       title={item.description}
-                      className="rounded-xl border border-[#F59E0B]/40 bg-[#FEF3C7] px-2.5 py-1.5 text-xs font-black text-[#92400E] transition-colors hover:bg-[#FDE68A] whitespace-nowrap"
+                      className="rounded-xl border border-[#F59E0B]/40 bg-[#FEF3C7] px-3 py-2 min-h-[42px] text-xs font-black text-[#92400E] transition-colors hover:bg-[#FDE68A] whitespace-nowrap"
                     >
                       {item.name}
                     </button>

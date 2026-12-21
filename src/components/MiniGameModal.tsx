@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Eye, FastForward, Play, Swords, Trophy, Users, X } from 'lucide-react';
+import { Award, CheckCircle2, Eye, FastForward, Loader2, Play, Swords, Trophy, Users, X } from 'lucide-react';
 import {
   CHARACTERS,
   CHARACTER_ORDER,
@@ -83,6 +83,7 @@ interface MiniGameModalProps {
   isOnlineMode?: boolean;
   onlineHumanPlayerId?: number | null;
   forceSharedPractice?: boolean;
+  autoStart?: boolean;
   onCompleteBoardMiniGame: (results: MiniGameParticipantResult[]) => void;
   onCompleteDuel?: (winnerId: number | null, scores: Record<number, number>) => void;
   onClosePractice: () => void;
@@ -100,6 +101,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   isOnlineMode = false,
   onlineHumanPlayerId = null,
   forceSharedPractice = false,
+  autoStart = false,
   onCompleteBoardMiniGame,
   onCompleteDuel,
   onClosePractice,
@@ -171,9 +173,19 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     cpuPlayers.length > 1;
   const isSimultaneousMode = isSimultaneousSoloMode || isSimultaneousAllCpuMode;
 
-  const [step, setStep] = useState<'intro' | 'playing' | 'shared' | 'simultaneous' | 'cpu_watch' | 'results'>(
-    'intro',
-  );
+  const getInitialStep = (): 'intro' | 'ready_gate' | 'playing' | 'shared' | 'simultaneous' | 'cpu_watch' | 'results' => {
+    if (!autoStart) return 'intro';
+    if (useSharedArenaMode) return 'shared';
+    if (isSimultaneousMode) return 'simultaneous';
+    if (!isSharedAllPlayerGame && humanPlayers.length === 0 && cpuPlayers.length > 0) return 'cpu_watch';
+    return 'playing';
+  };
+
+  const [step, setStep] = useState<
+    'intro' | 'ready_gate' | 'playing' | 'shared' | 'simultaneous' | 'cpu_watch' | 'results'
+  >(getInitialStep);
+  const [checkedInIds, setCheckedInIds] = useState<number[]>([]);
+  const [readyCountdown, setReadyCountdown] = useState<number | null>(null);
   const [humanIdx, setHumanIdx] = useState(0);
   const [cpuWatchIdx, setCpuWatchIdx] = useState(0);
   const [watchSpeed, setWatchSpeed] = useState<WatchSpeed>(1);
@@ -189,6 +201,68 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   watchSpeedRef.current = watchSpeed;
   const liveScoresRef = useRef<Record<number, number>>({});
   const finishAllScheduledRef = useRef(false);
+
+  const gateRoster = useMemo(
+    () => (useSharedArenaMode && isPracticeMode ? balloonParticipants : effectivePlayers),
+    [useSharedArenaMode, isPracticeMode, balloonParticipants, effectivePlayers],
+  );
+  const gateHumanIds = useMemo(
+    () => gateRoster.filter((p) => !p.isCpu).map((p) => p.id),
+    [gateRoster],
+  );
+  const allGateHumansReady =
+    gateHumanIds.length === 0 || gateHumanIds.every((id) => checkedInIds.includes(id));
+  const allGateParticipantsReady =
+    gateRoster.length > 0 && gateRoster.every((p) => checkedInIds.includes(p.id));
+
+  // Auto check-in CPU participants briskly once all humans in the ready gate have checked in
+  useEffect(() => {
+    if (step !== 'ready_gate' || !allGateHumansReady || allGateParticipantsReady) return;
+    const missingCpu = gateRoster.find((p) => p.isCpu && !checkedInIds.includes(p.id));
+    if (!missingCpu) return;
+    const t = window.setTimeout(() => {
+      sound.playClick();
+      setCheckedInIds((prev) => (prev.includes(missingCpu.id) ? prev : [...prev, missingCpu.id]));
+    }, 200);
+    return () => clearTimeout(t);
+  }, [step, allGateHumansReady, allGateParticipantsReady, gateRoster, checkedInIds]);
+
+  // Countdown 3-2-1-GO only AFTER every single participant has joined/checked in!
+  useEffect(() => {
+    if (step !== 'ready_gate' || !allGateParticipantsReady) return;
+    setReadyCountdown(3);
+    sound.playDiceTick();
+    const t1 = window.setTimeout(() => {
+      setReadyCountdown(2);
+      sound.playDiceTick();
+    }, 520);
+    const t2 = window.setTimeout(() => {
+      setReadyCountdown(1);
+      sound.playDiceTick();
+    }, 1040);
+    const t3 = window.setTimeout(() => {
+      setReadyCountdown(0);
+      sound.playTurnStart();
+    }, 1560);
+    const t4 = window.setTimeout(() => {
+      setReadyCountdown(null);
+      if (useSharedArenaMode) {
+        setStep('shared');
+      } else {
+        liveScoresRef.current = {};
+        finishAllScheduledRef.current = false;
+        setScoresByPlayerId({});
+        setWatchSpeed(1);
+        setStep('simultaneous');
+      }
+    }, 1980);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
+    };
+  }, [step, allGateParticipantsReady, useSharedArenaMode]);
 
   useEffect(() => {
     return () => {
@@ -440,12 +514,12 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
       aria-label={`ミニゲーム: ${meta.title}`}
       data-testid="minigame-modal"
       data-minigame-id={miniGameId}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-2 sm:p-4"
     >
       <div
         className={`w-full ${
-          isWideModal ? 'max-w-6xl p-3 sm:p-4' : 'max-w-3xl p-4 md:p-5'
-        } max-h-[95vh] overflow-y-auto rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] shadow-2xl transition-all`}
+          isWideModal ? 'max-w-6xl p-2.5 sm:p-4' : 'max-w-3xl p-2.5 sm:p-4 md:p-5'
+        } max-h-[96dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] shadow-2xl transition-all`}
       >
         {/* Header */}
         <div className={`flex flex-wrap items-start justify-between gap-2 sm:gap-4 border-b border-[#1F2421]/10 ${isWideModal ? 'pb-2' : 'pb-3'}`}>
@@ -476,7 +550,9 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
             </h2>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-            <ControlModeToggle compact />
+            <div className={step === 'playing' || step === 'shared' || step === 'simultaneous' || step === 'ready_gate' ? 'hidden sm:block' : 'block'}>
+              <ControlModeToggle compact />
+            </div>
             {!isSharedAllPlayerGame && step !== 'simultaneous' && headerActor && (
               <div
                 className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 ${
@@ -564,14 +640,13 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
               data-testid="minigame-start-btn"
               onClick={() => {
                 sound.playClick();
-                if (useSharedArenaMode) {
-                  setStep('shared');
-                } else if (isSimultaneousMode) {
-                  liveScoresRef.current = {};
-                  finishAllScheduledRef.current = false;
-                  setScoresByPlayerId({});
-                  setWatchSpeed(1);
-                  setStep('simultaneous');
+                if (useSharedArenaMode || isSimultaneousMode) {
+                  // Enter 全員参加 check-in gate so the game only moves AFTER everyone has joined!
+                  setReadyCountdown(null);
+                  const initialChecked =
+                    gateHumanIds.length === 1 ? [gateHumanIds[0]] : [];
+                  setCheckedInIds(initialChecked);
+                  setStep('ready_gate');
                 } else if (
                   !isSharedAllPlayerGame &&
                   humanPlayers.length === 0 &&
@@ -598,6 +673,92 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
                       : 'チャレンジ開始！'}
               </span>
             </button>
+          </div>
+        )}
+
+        {/* Local 全員参加 Check-In Gate & 3-2-1-GO Countdown */}
+        {step === 'ready_gate' && (
+          <div className="py-4 sm:py-5 space-y-4 text-center" data-testid="minigame-ready-gate">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-[#0EA5E9]/35 bg-[#F0F9FF] px-3.5 py-1.5 text-xs sm:text-sm font-black text-[#0369A1]">
+              <Users className="h-4 w-4" />
+              <span>
+                {allGateParticipantsReady
+                  ? '全員参加完了！まもなくスタート！'
+                  : `全員参加を確認中…（${checkedInIds.length}/${gateRoster.length}人 OK）`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 max-w-xl mx-auto">
+              {gateRoster.map((p) => {
+                const isReady = checkedInIds.includes(p.id);
+                const char = CHARACTERS[p.characterId];
+                const canClickReady = !p.isCpu && !isReady;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={!canClickReady}
+                    onClick={() => {
+                      if (!canClickReady) return;
+                      sound.playClick();
+                      setCheckedInIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
+                    }}
+                    className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 p-2.5 sm:p-3 transition-all ${
+                      isReady
+                        ? 'border-[#10B981] bg-[#ECFDF5] shadow-sm'
+                        : canClickReady
+                          ? 'border-[#D9381E] bg-[#FEF2EE] hover:bg-[#FEE2E2] animate-pulse cursor-pointer'
+                          : 'border-[#E2E8F0] bg-white opacity-80'
+                    }`}
+                  >
+                    <img
+                      src={CHARACTER_AVATARS[p.characterId]}
+                      alt={p.name}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-11 sm:h-12 sm:w-12 rounded-full object-cover border-2"
+                      style={{ borderColor: char.color }}
+                    />
+                    <div className="text-xs font-black text-[#0F172A] truncate max-w-full">
+                      {p.name}
+                    </div>
+                    <div
+                      className={`inline-flex items-center gap-1 text-[11px] font-black ${
+                        isReady
+                          ? 'text-[#059669]'
+                          : canClickReady
+                            ? 'text-[#D9381E]'
+                            : 'text-[#64748B]'
+                      }`}
+                    >
+                      {isReady ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>参加OK！</span>
+                        </>
+                      ) : canClickReady ? (
+                        <span>タップで参加！</span>
+                      ) : (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                          <span>参加中…</span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {readyCountdown !== null && (
+              <div
+                data-testid="minigame-ready-countdown"
+                className="mx-auto max-w-xs rounded-2xl border-2 border-[#D9381E] bg-[#FEF2EE] py-2.5"
+              >
+                <div className="font-display text-4xl font-black text-[#D9381E]">
+                  {readyCountdown === 0 ? 'スタート！' : readyCountdown}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

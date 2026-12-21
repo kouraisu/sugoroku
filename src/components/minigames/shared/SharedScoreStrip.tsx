@@ -20,7 +20,7 @@ export const SharedScoreStrip: React.FC<SharedScoreStripProps> = ({
   return (
     <div
       data-testid="shared-score-strip"
-      className="flex flex-wrap items-center justify-center gap-1.5 w-full"
+      className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center gap-1.5 w-full"
     >
       {participants.map((p) => {
         const char = CHARACTERS[p.characterId];
@@ -31,7 +31,7 @@ export const SharedScoreStrip: React.FC<SharedScoreStripProps> = ({
         return (
           <div
             key={p.id}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors ${
+            className={`inline-flex items-center justify-between sm:justify-start gap-1 sm:gap-1.5 rounded-xl border px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] sm:text-xs font-bold transition-colors min-w-0 ${
               st === 'out'
                 ? 'border-[#CBD5E1] bg-[#F1F5F9] text-[#64748B] opacity-75'
                 : st === 'done'

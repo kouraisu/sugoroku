@@ -64,6 +64,7 @@ import {
 import { auth, testConnection } from './firebase/config';
 import {
   leaveOnlineRoom,
+  markMemberRoundReady,
   submitMiniGameScore,
   subscribeMembers,
   subscribeRoom,
@@ -1600,7 +1601,7 @@ export default function App() {
         toggleControlMode,
       }}
     >
-      <div className="relative h-screen w-full overflow-hidden bg-[#87CEEB] text-[#0F172A] flex flex-col">
+      <div className="relative h-[100dvh] w-full overflow-hidden bg-[#87CEEB] text-[#0F172A] flex flex-col">
       {/* Persistent 3D Tabletop Resort World (never unmounted between Title -> Playing) */}
       <Sugoroku3DViewport
         course={course}
@@ -1794,13 +1795,22 @@ export default function App() {
         firebaseUser && (
           <OnlineMiniGameRunner
             miniGameId={pendingMiniGame as MiniGameId}
+            roundKey={pendingRoundKey}
             myPlayer={myOnlineSeat}
             allPlayers={onlineRoom.players}
+            members={onlineMembers}
             roundScores={onlineRoundScores}
             submitted={
               onlineSubmittedRoundKey === pendingRoundKey ||
               onlineRoundScores.some((s) => s.uid === firebaseUser.uid)
             }
+            onMarkReady={() => {
+              void markMemberRoundReady(activeRoomId, firebaseUser.uid, pendingRoundKey).catch(
+                (err) => {
+                  console.error('Mark ready error:', err);
+                },
+              );
+            }}
             onSubmitScore={(score) => {
               setOnlineSubmittedRoundKey(pendingRoundKey);
               void submitMiniGameScore({

@@ -202,9 +202,9 @@ export const OnlineLobbyModal: React.FC<OnlineLobbyModalProps> = ({
       aria-modal="true"
       aria-label="オンライン対戦ルーム"
       data-testid="online-lobby-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-4"
     >
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border-2 border-[#0EA5E9] bg-[#FFFDF8] p-5 shadow-2xl space-y-4">
+      <div className="w-full max-w-lg max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#0EA5E9] bg-[#FFFDF8] p-4 sm:p-5 shadow-2xl space-y-4">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-[#1F2421]/10 pb-3">
           <div>

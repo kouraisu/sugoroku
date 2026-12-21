@@ -54,7 +54,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const { isMobileMode } = useControlMode();
   return (
-    <div className="relative z-10 h-screen w-full overflow-y-auto overflow-x-hidden flex flex-col justify-between pointer-events-none">
+    <div className="relative z-10 h-[100dvh] w-full mobile-scroll overflow-x-hidden flex flex-col pointer-events-auto md:pointer-events-none pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {/* Left soft sky-white scrim so setup stays crisp while right/center 3D island shines */}
       <div
         className="fixed inset-0 pointer-events-none -z-10"
@@ -65,8 +65,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
 
       {/* Top utility bar */}
-      <div className="flex items-center justify-between px-4 pt-2.5 md:px-8 shrink-0 pointer-events-auto">
-        <div className="rounded-xl bg-white/90 px-3 py-1 text-[11px] font-bold text-[#334155] shadow-sm border border-[#0EA5E9]/20">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 sm:px-4 sm:pt-2.5 md:px-8 shrink-0 pointer-events-auto">
+        <div className="hidden sm:block rounded-xl bg-white/90 px-3 py-1 text-[11px] font-bold text-[#334155] shadow-sm border border-[#0EA5E9]/20">
           {stats.gamesPlayed > 0 ? (
             <span className="font-num">
               対戦記録 {stats.gamesPlayed}回 · ミニゲーム {stats.minigamesPlayed}回
@@ -77,36 +77,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
           <ControlModeToggle compact />
-          <button
-            type="button"
-            onClick={onOpenOnline}
-            data-testid="open-online-btn"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#0EA5E9]/45 bg-[#F0F9FF] px-3 py-1.5 text-xs font-black text-[#0284C7] shadow-sm transition-colors hover:bg-[#E0F2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7] cursor-pointer"
-          >
-            <Globe className="h-4 w-4" />
-            <span className="whitespace-nowrap">オンライン対戦</span>
-          </button>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={onOpenOnline}
+              data-testid="open-online-btn"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0EA5E9]/45 bg-[#F0F9FF] px-2.5 sm:px-3 py-1.5 text-xs font-black text-[#0284C7] shadow-sm transition-colors hover:bg-[#E0F2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7] cursor-pointer"
+            >
+              <Globe className="h-4 w-4 shrink-0" />
+              <span className="whitespace-nowrap sm:hidden">オンライン</span>
+              <span className="whitespace-nowrap hidden sm:inline">オンライン対戦</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? 'サウンドをオンにする' : 'サウンドをミュートする'}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#0EA5E9]/25 bg-white/95 px-3 py-1.5 text-xs font-bold text-[#0F172A] shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7]"
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-[#EF4444]" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-[#10B981]" />
-            )}
-            <span className="whitespace-nowrap">{muted ? '音オフ' : '音オン'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={muted ? 'サウンドをオンにする' : 'サウンドをミュートする'}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#0EA5E9]/25 bg-white/95 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#0F172A] shadow-sm transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7]"
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-[#EF4444]" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-[#10B981]" />
+              )}
+              <span className="whitespace-nowrap hidden sm:inline">{muted ? '音オフ' : '音オン'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Main Left-Third Wii Party U Setup Lockup */}
-      <main className="mx-auto w-full max-w-[1440px] px-4 py-2 md:px-8 flex-1 flex items-center">
+      <main className="mx-auto w-full max-w-[1440px] px-3 py-2 sm:px-4 md:px-8 flex-1 flex items-start md:items-center">
         <div className="w-full max-w-[520px] pointer-events-auto">
           {/* Custom Wii Party U Style Inline SVG Title Emblem */}
           <div className="mb-2">
@@ -187,10 +190,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <div>
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-black tracking-wider text-[#0284C7]">
-                  ステージ選択（全6種・背景3Dプレビュー）
+                  <span className="sm:hidden">ステージ選択（全6種）</span>
+                  <span className="hidden sm:inline">ステージ選択（全6種・背景3Dプレビュー）</span>
                 </span>
                 <span className="text-[10px] font-bold text-[#64748B] truncate">
-                  {BOARD_COURSES[courseId].gimmickTag ?? '分岐・ワープ・屋台あり'}
+                  {BOARD_COURSES[courseId].gimmickTag ?? '分岐・ワープあり'}
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -389,24 +393,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Primary CTA */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-0.5">
+            {/* Primary CTA (sticky bottom on mobile so start is always 1 tap away) */}
+            <div className="sticky bottom-0 z-10 -mx-3.5 -mb-3.5 mt-1 flex flex-row items-center gap-2 rounded-b-3xl border-t border-[#0EA5E9]/20 bg-white px-3.5 py-2.5 shadow-[0_-6px_14px_rgba(15,23,42,0.08)] sm:static sm:mx-0 sm:mb-0 sm:mt-0 sm:rounded-none sm:border-t-0 sm:bg-transparent sm:px-0 sm:py-0 sm:pt-0.5 sm:shadow-none">
               <button
                 type="button"
                 data-start="true"
                 onClick={onStartGame}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FF4757] px-5 py-2.5 sm:py-3 font-display text-base font-black text-white shadow-md transition-colors hover:bg-[#E11D48] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] whitespace-nowrap cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-[#FF4757] px-4 sm:px-5 py-3 font-display text-base font-black text-white shadow-md transition-colors hover:bg-[#E11D48] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] whitespace-nowrap cursor-pointer"
               >
-                <Play className="h-5 w-5 fill-current" />
+                <Play className="h-5 w-5 fill-current shrink-0" />
                 <span>すごろくを始める</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenArcade}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#0EA5E9]/30 bg-white px-4 py-2.5 sm:py-3 text-sm font-black text-[#0284C7] transition-colors hover:bg-[#F0F9FF] whitespace-nowrap cursor-pointer"
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#0EA5E9]/30 bg-white px-3.5 sm:px-4 py-3 text-sm font-black text-[#0284C7] transition-colors hover:bg-[#F0F9FF] active:bg-[#E0F2FE] whitespace-nowrap cursor-pointer"
               >
-                <Gamepad2 className="h-4 w-4" />
-                <span>ミニゲーム22種</span>
+                <Gamepad2 className="h-4 w-4 shrink-0" />
+                <span className="sm:hidden">図鑑22種</span>
+                <span className="hidden sm:inline">ミニゲーム22種</span>
               </button>
             </div>
           </section>
@@ -414,11 +419,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </main>
 
       {/* Bottom single-line control hint */}
-      <footer className="px-4 pb-2 md:px-8 shrink-0">
+      <footer className="px-3 sm:px-4 pt-1 pb-2 md:px-8 shrink-0">
         <p className="inline-block rounded-lg bg-white/85 px-3 py-1 text-[11px] font-bold text-[#334155]">
-          {isMobileMode
-            ? 'スマホ操作モード · ボタンをタップして開始 · 指でドラッグして3D視点操作'
-            : 'Space / Enter 開始 · ドラッグで3D視点操作 · C カメラ切替 · Esc / P ポーズ · M ミュート'}
+          <span className="sm:hidden">
+            {isMobileMode ? 'スマホ操作モード · ' : ''}上下スワイプで設定 · タップして開始
+          </span>
+          <span className="hidden sm:inline">
+            {isMobileMode
+              ? 'スマホ操作モード · ボタンをタップして開始 · 指でドラッグして3D視点操作'
+              : 'Space / Enter 開始 · ドラッグで3D視点操作 · C カメラ切替 · Esc / P ポーズ · M ミュート'}
+          </span>
         </p>
       </footer>
     </div>

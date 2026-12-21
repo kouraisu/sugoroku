@@ -58,6 +58,7 @@ export interface RoomMemberData {
   characterId: CharacterId;
   seatIndex: number;
   ready: boolean;
+  readyRoundKey?: string;
 }
 
 export interface MiniGameScoreData {
@@ -251,6 +252,22 @@ export async function updateMemberProfile(
   }
   try {
     await updateDoc(doc(db, 'rooms', roomId, 'members', uid), cleanPatch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markMemberRoundReady(
+  roomId: string,
+  uid: string,
+  roundKey: string,
+): Promise<void> {
+  const path = `rooms/${roomId}/members/${uid}`;
+  const safeRoundKey = roundKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  try {
+    await updateDoc(doc(db, 'rooms', roomId, 'members', uid), {
+      readyRoundKey: safeRoundKey,
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

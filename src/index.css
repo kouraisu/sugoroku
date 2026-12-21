@@ -11,12 +11,23 @@
   body,
   #root {
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
+    overflow: hidden;
+    overscroll-behavior-y: none;
     font-family: var(--font-body);
     background-color: #87ceeb;
     color: #0f172a;
     -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  [role='button'] {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1,
@@ -30,6 +41,21 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+.mobile-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+.touch-control-surface {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 @keyframes dice-tumble {

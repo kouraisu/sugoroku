@@ -37,9 +37,9 @@ export const PauseModal: React.FC<{
     role="dialog"
     aria-modal="true"
     aria-label="一時停止メニュー"
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2.5 sm:p-4"
   >
-    <div className="w-full max-w-sm rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-xl space-y-4">
+    <div className="w-full max-w-sm max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 sm:p-6 shadow-xl space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="font-display text-2xl font-black text-[#1F2421]">一時停止</h2>
         <button
@@ -133,9 +133,9 @@ export const BranchChoiceModal: React.FC<{
     role="dialog"
     aria-modal="true"
     aria-label="分岐ルート選択"
-    className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+    className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
   >
-    <div className="w-full max-w-md rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-xl space-y-4">
+    <div className="w-full max-w-md max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 sm:p-6 shadow-xl space-y-4">
       <div>
         <div className="text-xs font-bold text-[#1D4E89]">
           {player.name} · 残り {remainingSteps} マス
@@ -152,7 +152,7 @@ export const BranchChoiceModal: React.FC<{
               key={nextId}
               type="button"
               onClick={() => onChoose(nextId)}
-              className="w-full text-left rounded-xl border border-[#1F2421]/15 bg-white px-4 py-3.5 font-bold text-[#1F2421] transition-colors hover:border-[#D9381E] hover:bg-[#FEF2EE]"
+              className="w-full min-h-[52px] text-left rounded-xl border border-[#1F2421]/15 bg-white px-4 py-3.5 font-bold text-[#1F2421] transition-colors hover:border-[#D9381E] hover:bg-[#FEF2EE]"
             >
               {desc}
             </button>
@@ -177,9 +177,9 @@ export const ShopModal: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label="お祭り道具屋"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-xl space-y-4">
+      <div className="w-full max-w-lg max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 sm:p-6 shadow-xl space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShoppingBag className="h-5 w-5 text-[#C46218]" />
@@ -241,7 +241,7 @@ export const ShopModal: React.FC<{
         <p className="text-xs text-[#57605A]">
           道具は最大3つまで持てます（現在 {player.items.length}/3 個）。
         </p>
-        <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-[280px] mobile-scroll pr-1">
           {itemList.map((item) => {
             const affordable = player.coins >= item.price && player.items.length < 3;
             return (
@@ -292,9 +292,9 @@ export const TileEventModal: React.FC<{
     role="dialog"
     aria-modal="true"
     aria-label={outcome.title}
-    className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+    className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
   >
-    <div className="w-full max-w-md rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-xl space-y-4">
+    <div className="w-full max-w-md max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 sm:p-6 shadow-xl space-y-4">
       <div className="flex items-center gap-2 text-xs font-bold text-[#6D3FA3]">
         <Sparkles className="h-4 w-4" />
         <span>{player.name} のマスイベント</span>
@@ -341,9 +341,9 @@ export const VictoryModal: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label="最終結果発表"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-4"
     >
-      <div className="w-full max-w-xl rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-xl max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 sm:p-6 shadow-2xl space-y-5">
         <div className="text-center space-y-1.5">
           <div className="inline-flex items-center gap-2">
             <span className={`rounded-lg border px-2 py-0.5 text-[11px] font-black ${ruleMeta.badgeClass}`}>
@@ -466,10 +466,10 @@ export const MiniGameCatalogModal: React.FC<{
     role="dialog"
     aria-modal="true"
     aria-label="ミニゲーム図鑑・フリープレイ"
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4"
   >
-    <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-6 shadow-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1F2421]/10">
+    <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-3.5 sm:p-6 shadow-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-3 sm:pb-4 border-b border-[#1F2421]/10 shrink-0">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4E89]">
             <Award className="h-4 w-4" />
@@ -541,20 +541,22 @@ export const MiniGameCatalogModal: React.FC<{
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1">
+      <div className="mt-3 sm:mt-4 flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 mobile-scroll pr-1 pb-2">
         {visibleGames.map((mg, idx) => (
           <button
             key={mg.id}
             type="button"
             onClick={() => onSelectMiniGame(mg.id, Boolean(mg.teamMode) || (practiceShared && isSharedMultiplayerGame(mg.id)))}
-            className="text-left rounded-xl border border-[#1F2421]/15 bg-white p-4 transition-all hover:border-[#D9381E] hover:bg-[#FEF2EE] group"
+            className="text-left rounded-xl border border-[#1F2421]/15 bg-white p-3.5 sm:p-4 transition-all hover:border-[#D9381E] hover:bg-[#FEF2EE] group"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#57605A]">
-                {String(idx + 1).padStart(2, '0')}. {mg.category} · {mg.durationLabel}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#57605A] min-w-0">
+                <span className="whitespace-nowrap">
+                  {String(idx + 1).padStart(2, '0')}. {mg.category} · {mg.durationLabel}
+                </span>
                 {mg.teamMode ? (
                   <span
-                    className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-black ${
+                    className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-black ${
                       mg.teamMode === '2v2'
                         ? 'bg-[#FEE2E2] text-[#B91C1C]'
                         : 'bg-[#EDE9FE] text-[#6D28D9]'
@@ -563,19 +565,19 @@ export const MiniGameCatalogModal: React.FC<{
                     {mg.teamMode === '2v2' ? '2 vs 2' : '1 vs 3'}
                   </span>
                 ) : isSequentialIndividualGame(mg.id) ? (
-                  <span className="ml-1.5 rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-black text-[#B45309]">
+                  <span className="shrink-0 whitespace-nowrap rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-black text-[#B45309]">
                     順番に個人戦
                   </span>
                 ) : (
                   practiceShared &&
                   isSharedMultiplayerGame(mg.id) && (
-                    <span className="ml-1.5 rounded bg-[#E0F2FE] px-1.5 py-0.5 text-[10px] font-black text-[#0284C7]">
+                    <span className="shrink-0 whitespace-nowrap rounded bg-[#E0F2FE] px-1.5 py-0.5 text-[10px] font-black text-[#0284C7]">
                       全員参加
                     </span>
                   )
                 )}
-              </span>
-              <span className="text-xs font-black text-[#D9381E] group-hover:underline whitespace-nowrap">
+              </div>
+              <span className="shrink-0 text-xs font-black text-[#D9381E] group-hover:underline whitespace-nowrap">
                 遊ぶ →
               </span>
             </div>
@@ -620,9 +622,9 @@ export const DuelSetupModal: React.FC<{
       aria-modal="true"
       aria-label="タイマン決闘バトル設定"
       data-testid="duel-setup-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-4"
     >
-      <div className="w-full max-w-md rounded-2xl border-2 border-[#7C3AED] bg-[#FFFDF8] p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-md max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#7C3AED] bg-[#FFFDF8] p-4 sm:p-6 shadow-2xl space-y-5">
         <div className="text-center space-y-1">
           <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#F5F3FF] border border-[#7C3AED]/30 px-2.5 py-0.5 text-xs font-black text-[#6D28D9]">
             <Swords className="h-3.5 w-3.5" />
