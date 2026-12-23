@@ -3,7 +3,7 @@ import { Award, CheckCircle2, Loader2, Play, Radio, Users } from 'lucide-react';
 import { CHARACTERS, MINIGAME_CATALOG } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
 import { sound } from '../game/sound';
-import { CpuDifficulty, MiniGameId, MiniGameParticipantResult } from '../game/types';
+import { MiniGameId, MiniGameParticipantResult } from '../game/types';
 import {
   LiveMiniGameStateData,
   MiniGameScoreData,
@@ -12,8 +12,6 @@ import {
   subscribeLiveMiniGameStates,
 } from '../firebase/onlineRoom';
 import { MiniGameModal } from './MiniGameModal';
-import { OnlineSequentialMiniGame } from './OnlineSequentialMiniGame';
-import { isSharedMultiplayerGame } from './minigames/shared/sharedTypes';
 import { LiveSyncProvider } from './minigames/shared/LiveSyncContext';
 
 interface OnlineMiniGameRunnerProps {
@@ -21,15 +19,13 @@ interface OnlineMiniGameRunnerProps {
   isOnlineHost: boolean;
   miniGameId: MiniGameId;
   roundKey: string;
-  cpuDifficulty: CpuDifficulty;
   myPlayer: OnlineSeatPlayer;
   allPlayers: OnlineSeatPlayer[];
   members: RoomMemberData[];
   roundScores: MiniGameScoreData[];
   submitted: boolean;
   onMarkReady: () => void;
-  onSubmitScore: (score: number, allScoresBySeatId?: Record<number, number>) => void;
-  onAllScoresReady?: (allScoresBySeatId: Record<number, number>) => void;
+  onSubmitScore: (score: number) => void;
 }
 
 function getActionBadge(action?: string): string | null {
@@ -92,7 +88,6 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
   isOnlineHost,
   miniGameId,
   roundKey,
-  cpuDifficulty,
   myPlayer,
   allPlayers,
   members,
@@ -100,10 +95,8 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
   submitted,
   onMarkReady,
   onSubmitScore,
-  onAllScoresReady,
 }) => {
   const meta = MINIGAME_CATALOG.find((m) => m.id === miniGameId) ?? MINIGAME_CATALOG[0];
-  const isSharedMode = isSharedMultiplayerGame(miniGameId);
   const humanSeats = allPlayers.filter((p) => !p.isCpu && p.ownerUid);
   const [localReadyClicked, setLocalReadyClicked] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -166,8 +159,7 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
     };
   }, [allHumansReady, started, submitted, roundKey]);
 
-  // For sequential individual games, keep the shared turn-by-turn screen visible until ALL players (incl. CPUs) finish!
-  if (submitted && isSharedMode) {
+  if (submitted) {
     return (
       <div
         role="dialog"
@@ -181,21 +173,18 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
             <span>{meta.title} · スコア送信済み</span>
           </div>
           <h2 className="font-display text-xl font-black text-[#1F2421]">
-            全員の完了を待っています
+            他のプレイヤーの完了を待っています
           </h2>
-          <p className="text-xs font-bold text-[#64748B]">
-            全員（CPU含む）の記録が揃い次第、同時に順位を発表します
-          </p>
           <div className="flex justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-[#0284C7]" />
           </div>
           <div className="space-y-1.5 text-left">
-            {allPlayers.map((p) => {
-              const sub = !p.isCpu ? roundScores.find((s) => s.uid === p.ownerUid) : undefined;
-              const live = !p.isCpu ? liveStates.find((s) => s.uid === p.ownerUid) : undefined;
+            {humanSeats.map((p) => {
+              const sub = roundScores.find((s) => s.uid === p.ownerUid);
+              const live = liveStates.find((s) => s.uid === p.ownerUid);
               return (
                 <div
-                  key={p.id}
+                  key={p.ownerUid}
                   className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-bold"
                 >
                   <span className="inline-flex items-center gap-2">
@@ -203,23 +192,14 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
                       className="h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: CHARACTERS[p.characterId].color }}
                     />
-                    <span>
-                      {p.name}
-                      {p.isCpu && <span className="ml-1 text-[10px] text-[#64748B]">CPU</span>}
-                    </span>
+                    <span>{p.name}</span>
                   </span>
-                  <span
-                    className={`font-num font-black ${
-                      sub ? 'text-[#10B981]' : p.isCpu ? 'text-[#64748B]' : 'text-[#0284C7]'
-                    }`}
-                  >
-                    {p.isCpu
-                      ? '順位同期時に集計'
-                      : sub
-                        ? `${sub.score}${meta.scoreUnit}`
-                        : live
-                          ? `現在 ${live.score}${meta.scoreUnit}`
-                          : 'プレイ中…'}
+                  <span className={`font-num font-black ${sub ? 'text-[#10B981]' : 'text-[#0284C7]'}`}>
+                    {sub
+                      ? `${sub.score}${meta.scoreUnit}`
+                      : live
+                        ? `現在 ${live.score}${meta.scoreUnit}`
+                        : 'プレイ中…'}
                   </span>
                 </div>
               );
@@ -384,27 +364,6 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
     </div>
   );
 
-  // Non-shared individual games run in LIVE turn-by-turn shared mode (randomized order + visible CPU turns!)
-  if (!isSharedMode) {
-    return (
-      <OnlineSequentialMiniGame
-        roomId={roomId}
-        roundKey={roundKey}
-        miniGameId={miniGameId}
-        myPlayer={myPlayer}
-        allPlayers={allPlayers}
-        isOnlineHost={isOnlineHost}
-        cpuDifficulty={cpuDifficulty}
-        liveStates={liveStates}
-        roundScores={roundScores}
-        onSubmitMyScore={(score) => onSubmitScore(score)}
-        onAllScoresReady={(allScores) => {
-          onAllScoresReady?.(allScores);
-        }}
-      />
-    );
-  }
-
   return (
     <LiveSyncProvider
       roomId={roomId}
@@ -421,17 +380,12 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
         isPracticeMode={false}
         isOnlineMode={true}
         onlineHumanPlayerId={myPlayer.id}
-        cpuDifficulty={cpuDifficulty}
+        cpuDifficulty="normal"
         autoStart={true}
-        suppressLocalResults={true}
         topBanner={liveStatusBanner}
         onCompleteBoardMiniGame={(results: MiniGameParticipantResult[]) => {
-          const allMap: Record<number, number> = {};
-          for (const r of results) {
-            allMap[r.playerId] = r.score;
-          }
           const mine = results.find((r) => r.playerId === myPlayer.id);
-          onSubmitScore(mine?.score ?? results[0]?.score ?? 0, allMap);
+          onSubmitScore(mine?.score ?? results[0]?.score ?? 0);
         }}
         onClosePractice={() => {}}
       />

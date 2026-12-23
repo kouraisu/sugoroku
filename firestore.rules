@@ -38,7 +38,7 @@ service cloud.firestore {
           'roomId', 'hostId', 'hostName', 'courseId', 'winRule', 'cpuDifficulty',
           'status', 'memberCount', 'turnNumber', 'currentPlayerIndex', 'activeUid',
           'phase', 'diceValues', 'diceBonus', 'statusMessage', 'players',
-          'pendingMiniGame', 'pendingRoundKey', 'lastMiniGameResults', 'createdAt', 'updatedAt'
+          'pendingMiniGame', 'pendingRoundKey', 'createdAt', 'updatedAt'
         ])
         && isValidRoomCode(data.roomId)
         && isValidId(data.hostId)
@@ -51,7 +51,7 @@ service cloud.firestore {
         && data.turnNumber is number && data.turnNumber >= 1 && data.turnNumber <= 999
         && data.currentPlayerIndex is number && data.currentPlayerIndex >= 0 && data.currentPlayerIndex <= 3
         && data.activeUid is string && data.activeUid.size() <= 128
-        && data.phase in ['turn_order', 'ready', 'rolling', 'moving', 'branch_choice', 'tile_event', 'shop', 'minigame_intro', 'minigame_play', 'minigame_result', 'duel_select']
+        && data.phase in ['ready', 'rolling', 'moving', 'branch_choice', 'tile_event', 'shop', 'minigame_intro', 'minigame_play', 'minigame_result', 'duel_select']
         && data.diceValues is list && data.diceValues.size() <= 4
         && (data.diceValues.size() == 0 || data.diceValues[0] is number)
         && data.diceBonus is number && data.diceBonus >= 0 && data.diceBonus <= 50
@@ -60,7 +60,6 @@ service cloud.firestore {
         && (data.players.size() == 0 || data.players[0] is map)
         && data.pendingMiniGame is string && data.pendingMiniGame.size() <= 40
         && data.pendingRoundKey is string && data.pendingRoundKey.size() <= 64
-        && (!('lastMiniGameResults' in data) || (data.lastMiniGameResults is list && data.lastMiniGameResults.size() <= 4 && (data.lastMiniGameResults.size() == 0 || data.lastMiniGameResults[0] is map)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -157,7 +156,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'players', 'currentPlayerIndex', 'activeUid', 'turnNumber',
               'phase', 'diceValues', 'diceBonus', 'statusMessage',
-              'pendingMiniGame', 'pendingRoundKey', 'lastMiniGameResults', 'updatedAt'
+              'pendingMiniGame', 'pendingRoundKey', 'updatedAt'
             ])
           )
           // Action 4: Host or active player advances turn state during active game
@@ -167,7 +166,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'players', 'currentPlayerIndex', 'activeUid', 'turnNumber',
               'phase', 'diceValues', 'diceBonus', 'statusMessage',
-              'pendingMiniGame', 'pendingRoundKey', 'lastMiniGameResults', 'updatedAt'
+              'pendingMiniGame', 'pendingRoundKey', 'updatedAt'
             ])
           )
         );

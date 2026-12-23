@@ -75,7 +75,6 @@ import {
   type OnlineRoomData,
   type OnlineSeatPlayer,
   type RoomMemberData,
-  type SyncedMiniGameResultEntry,
 } from './firebase/onlineRoom';
 import { TitleScreen } from './components/TitleScreen';
 import { SugorokuBoard } from './components/SugorokuBoard';
@@ -93,8 +92,6 @@ import {
 import { MiniGameModal } from './components/MiniGameModal';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { OnlineMiniGameRunner } from './components/OnlineMiniGameRunner';
-import { OnlineMiniGameResultModal } from './components/OnlineMiniGameResultModal';
-import { TurnOrderModal } from './components/TurnOrderModal';
 
 const STATS_STORAGE_KEY = 'wakuwaku_sugoroku_stats_v1';
 const PREFS_STORAGE_KEY = 'wakuwaku_sugoroku_prefs_v1';
@@ -252,8 +249,6 @@ export default function App() {
   const firebaseUserRef = useRef<User | null>(null);
   firebaseUserRef.current = firebaseUser;
   const resolvingOnlineRoundRef = useRef<string>('');
-  const onlineAllScoresByRoundRef = useRef<Record<string, Record<number, number>>>({});
-  const [onlineCpuReadyVersion, setOnlineCpuReadyVersion] = useState(0);
   const localTurnKeyRef = useRef<string>('');
   const prevOnlineRoomRef = useRef<OnlineRoomData | null>(null);
 
@@ -421,9 +416,7 @@ export default function App() {
         const shouldIgnoreEcho =
           isMyActiveSeat &&
           localTurnKeyRef.current === incomingTurnKey &&
-          !room.pendingMiniGame &&
-          room.phase !== 'turn_order' &&
-          room.phase !== 'minigame_result';
+          !room.pendingMiniGame;
 
         if (!shouldIgnoreEcho) {
           const isObserver = !isMyActiveSeat;
@@ -499,17 +492,14 @@ export default function App() {
     return unsub;
   }, [activeRoomId, authReady, firebaseUser, pendingMiniGame, pendingRoundKey]);
 
-  // Host resolves online mini-game once all online humans submit their scores,
-  // preserving the real CPU scores everyone watched during gameplay, then displays
-  // the IDENTICAL final ranking modal to every client BEFORE returning to the board!
+  // Host resolves online mini-game once all online humans submit their scores
   useEffect(() => {
     if (
       !isOnlineHost ||
       !activeRoomId ||
       !onlineRoom ||
       !pendingMiniGame ||
-      !pendingRoundKey ||
-      onlineRoom.phase === 'minigame_result'
+      !pendingRoundKey
     ) {
       return;
     }
@@ -521,19 +511,12 @@ export default function App() {
     );
     if (!allSubmitted || humanSeats.length === 0) return;
 
-    const liveAllScores = onlineAllScoresByRoundRef.current[pendingRoundKey];
-    const hasCpuSeats = onlineRoom.players.some((p) => p.isCpu);
-    // Keep sequential/shared games running until the host finishes visible CPU turns and captures their real scores
-    if (hasCpuSeats && !liveAllScores) return;
-
     resolvingOnlineRoundRef.current = pendingRoundKey;
     const scoreMap: Record<number, number> = {};
     for (const p of onlineRoom.players) {
       if (!p.isCpu && p.ownerUid) {
         const sub = onlineRoundScores.find((s) => s.uid === p.ownerUid);
         scoreMap[p.id] = sub?.score ?? 0;
-      } else if (liveAllScores && liveAllScores[p.id] !== undefined) {
-        scoreMap[p.id] = liveAllScores[p.id];
       } else {
         scoreMap[p.id] = simulateCpuMiniGameScore(
           pendingMiniGame as MiniGameId,
@@ -543,15 +526,6 @@ export default function App() {
     }
 
     const results = resolveMiniGameRewards(onlineRoom.players, scoreMap);
-    const syncedEntries: SyncedMiniGameResultEntry[] = results.map((r) => ({
-      playerId: r.playerId,
-      score: r.score,
-      rank: r.rank,
-      coinsEarned: r.coinsEarned,
-      starEarned: r.starEarned,
-      miniGameId: pendingMiniGame,
-    }));
-
     const updated = onlineRoom.players.map((p) => {
       const r = results.find((res) => res.playerId === p.id);
       if (!r) return p;
@@ -566,24 +540,6 @@ export default function App() {
     const winner = results.find((r) => r.rank === 1);
     const winnerName = updated.find((p) => p.id === winner?.playerId)?.name ?? '';
 
-    void syncRoomTurnState(activeRoomId, {
-      players: updated,
-      currentPlayerIndex: onlineRoom.currentPlayerIndex,
-      activeUid: '',
-      turnNumber: onlineRoom.turnNumber,
-      phase: 'minigame_result',
-      diceValues: onlineRoom.diceValues,
-      diceBonus: 0,
-      statusMessage: `ミニゲーム結果発表！1位は ${winnerName}！`,
-      pendingMiniGame,
-      pendingRoundKey,
-      lastMiniGameResults: syncedEntries,
-    });
-  }, [activeRoomId, isOnlineHost, onlineCpuReadyVersion, onlineRoom, onlineRoundScores, pendingMiniGame, pendingRoundKey]);
-
-  const handleContinueFromOnlineMiniGameResult = useCallback(() => {
-    if (!isOnlineHost || !activeRoomId || !onlineRoom) return;
-    const updated = onlineRoom.players;
     const starWinner =
       onlineRoom.winRule === 'star_target'
         ? [...updated]
@@ -619,11 +575,11 @@ export default function App() {
       phase: 'ready',
       diceValues: onlineRoom.diceValues,
       diceBonus: 0,
-      statusMessage: `次は ${nextSeat?.name ?? ''} のターン！サイコロを振ろう！`,
+      statusMessage: `ミニゲーム決着！1位は ${winnerName}！次は ${nextSeat?.name ?? ''} のターン！`,
       pendingMiniGame: '',
       pendingRoundKey: '',
     });
-  }, [activeRoomId, isOnlineHost, onlineRoom]);
+  }, [activeRoomId, isOnlineHost, onlineRoom, onlineRoundScores, pendingMiniGame, pendingRoundKey]);
 
   // Unlock Web Audio cleanly on first interaction (so BGM starts smoothly!)
   useEffect(() => {
@@ -666,55 +622,45 @@ export default function App() {
     setCameraMode((prev) => (prev === 'follow' ? 'overview' : 'follow'));
   }, []);
 
-  const startNewGame = useCallback(
-    (opts?: { skipTurnOrder?: boolean }) => {
-      clearScheduledTimers();
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      const activeConfigs = playerConfigs.slice(0, playerCount);
-      const freshPlayers = createInitialPlayers(activeConfigs);
-      const skipOrder = Boolean(opts?.skipTurnOrder);
-      setPlayers(freshPlayers);
-      setCurrentPlayerIndex(0);
-      setTurnNumber(1);
-      setPhase(skipOrder ? 'ready' : 'turn_order');
-      setDiceValues([1]);
-      setDiceBonus(0);
-      setCameraMode('follow');
-      setBranchInfo(null);
-      setPendingEvent(null);
-      setShopStarBought(false);
-      setShopIsMandatory(false);
-      setShopRemainingSteps(0);
-      setActiveMiniGame(null);
-      setShowCatalog(false);
-      setFinalRankings([]);
-      minigamePlayedThisRoundRef.current = false;
-      cpuItemUsedTurnRef.current = null;
-      setStatusMessage(
-        skipOrder
-          ? `${freshPlayers[0].name} のターン！サイコロを振ってください`
-          : '順番決めサイコロ！振って手番を決めよう！',
-      );
-      setScreenState('playing');
-      sound.playSuccess();
-      if (skipOrder) {
-        emitFx('turn_start', 0, 'ゲームスタート！', {
-          subtitle: `${freshPlayers[0].name} のターン`,
-          accent: CHARACTERS[freshPlayers[0].characterId].color,
-          durationMs: 1350,
-        });
-      }
-    },
-    [clearScheduledTimers, emitFx, playerConfigs, playerCount],
-  );
+  const startNewGame = useCallback(() => {
+    clearScheduledTimers();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const activeConfigs = playerConfigs.slice(0, playerCount);
+    const freshPlayers = createInitialPlayers(activeConfigs);
+    setPlayers(freshPlayers);
+    setCurrentPlayerIndex(0);
+    setTurnNumber(1);
+    setPhase('ready');
+    setDiceValues([1]);
+    setDiceBonus(0);
+    setCameraMode('follow');
+    setBranchInfo(null);
+    setPendingEvent(null);
+    setShopStarBought(false);
+    setShopIsMandatory(false);
+    setShopRemainingSteps(0);
+    setActiveMiniGame(null);
+    setShowCatalog(false);
+    setFinalRankings([]);
+    minigamePlayedThisRoundRef.current = false;
+    cpuItemUsedTurnRef.current = null;
+    setStatusMessage(`${freshPlayers[0].name} のターン！サイコロを振ってください`);
+    setScreenState('playing');
+    sound.playSuccess();
+    emitFx('turn_start', 0, 'ゲームスタート！', {
+      subtitle: `${freshPlayers[0].name} のターン`,
+      accent: CHARACTERS[freshPlayers[0].characterId].color,
+      durationMs: 1350,
+    });
+  }, [clearScheduledTimers, emitFx, playerConfigs, playerCount]);
 
   // Support ?autostart=1 for deterministic verification & quick play
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
-      startNewGame({ skipTurnOrder: true });
+      startNewGame();
     }
     return () => clearScheduledTimers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2170,55 +2116,11 @@ export default function App() {
         />
       )}
 
-      {/* Opening Dice Turn-Order Ceremony (Offline & Online Synced) */}
-      {screenState === 'playing' && phase === 'turn_order' && players.length > 0 && (
-        <TurnOrderModal
-          players={players}
-          isOnline={isOnlineMatch}
-          roomId={activeRoomId ?? ''}
-          roundKey={onlineRoom?.pendingRoundKey ?? ''}
-          myUid={firebaseUser?.uid ?? ''}
-          isHost={isOnlineHost}
-          onComplete={(ordered) => {
-            const first = ordered[0];
-            setPlayers(ordered);
-            setCurrentPlayerIndex(0);
-            setTurnNumber(1);
-            setPhase('ready');
-            const msg = `${first?.name ?? 'プレイヤー1'} のターン！サイコロを振ろう！`;
-            setStatusMessage(msg);
-            if (first) {
-              emitFx('turn_start', 0, 'ゲームスタート！', {
-                subtitle: `1番手: ${first.name}`,
-                accent: CHARACTERS[first.characterId].color,
-                durationMs: 1350,
-              });
-            }
-            if (isOnlineMatch && activeRoomId && isOnlineHost) {
-              const onlineOrdered = ordered as OnlineSeatPlayer[];
-              void syncRoomTurnState(activeRoomId, {
-                players: onlineOrdered,
-                currentPlayerIndex: 0,
-                activeUid: first && !first.isCpu ? (first as OnlineSeatPlayer).ownerUid : '',
-                turnNumber: 1,
-                phase: 'ready',
-                diceValues: [1],
-                diceBonus: 0,
-                statusMessage: msg,
-                pendingMiniGame: '',
-                pendingRoundKey: '',
-              });
-            }
-          }}
-        />
-      )}
-
       {/* Synchronized Online Mini-Game */}
       {isOnlineMatch &&
         onlineRoom &&
         pendingMiniGame &&
         pendingRoundKey &&
-        onlineRoom.phase !== 'minigame_result' &&
         myOnlineSeat &&
         activeRoomId &&
         firebaseUser && (
@@ -2227,7 +2129,6 @@ export default function App() {
             isOnlineHost={isOnlineHost}
             miniGameId={pendingMiniGame as MiniGameId}
             roundKey={pendingRoundKey}
-            cpuDifficulty={onlineRoom.cpuDifficulty}
             myPlayer={myOnlineSeat}
             allPlayers={onlineRoom.players}
             members={onlineMembers}
@@ -2243,11 +2144,7 @@ export default function App() {
                 },
               );
             }}
-            onSubmitScore={(score, allScoresBySeatId) => {
-              if (allScoresBySeatId && isOnlineHost) {
-                onlineAllScoresByRoundRef.current[pendingRoundKey] = allScoresBySeatId;
-                setOnlineCpuReadyVersion((v) => v + 1);
-              }
+            onSubmitScore={(score) => {
               setOnlineSubmittedRoundKey(pendingRoundKey);
               void submitMiniGameScore({
                 roomId: activeRoomId,
@@ -2260,26 +2157,6 @@ export default function App() {
                 console.error('Score submit error:', err);
               });
             }}
-            onAllScoresReady={(allScoresBySeatId) => {
-              if (isOnlineHost) {
-                onlineAllScoresByRoundRef.current[pendingRoundKey] = allScoresBySeatId;
-                setOnlineCpuReadyVersion((v) => v + 1);
-              }
-            }}
-          />
-        )}
-
-      {/* Synchronized Online Mini-Game Final Ranking Modal (ALL players + CPUs!) */}
-      {isOnlineMatch &&
-        onlineRoom &&
-        onlineRoom.phase === 'minigame_result' &&
-        onlineRoom.lastMiniGameResults &&
-        onlineRoom.lastMiniGameResults.length > 0 && (
-          <OnlineMiniGameResultModal
-            players={onlineRoom.players}
-            results={onlineRoom.lastMiniGameResults}
-            isHost={isOnlineHost}
-            onContinue={handleContinueFromOnlineMiniGameResult}
           />
         )}
 

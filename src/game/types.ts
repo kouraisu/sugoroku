@@ -1,7 +1,6 @@
 export type GameScreenState = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type TurnPhase =
-  | 'turn_order'
   | 'ready'
   | 'rolling'
   | 'moving'
