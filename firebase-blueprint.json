@@ -212,6 +212,62 @@
         }
       },
       "required": ["uid", "seatIndex", "roundKey", "miniGameId", "score", "submittedAt"]
+    },
+    "LiveMiniGameState": {
+      "title": "LiveMiniGameState",
+      "description": "Real-time throttled gameplay state broadcast by each participant during a synchronized online mini-game.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Player Firebase Auth UID."
+        },
+        "seatIndex": {
+          "type": "number",
+          "description": "Player seat index (0 to 3)."
+        },
+        "roundKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Active round key matching room.pendingRoundKey."
+        },
+        "seq": {
+          "type": "number",
+          "description": "Monotonic update sequence number within the round."
+        },
+        "score": {
+          "type": "number",
+          "description": "Current live score (0 to 2000)."
+        },
+        "x": {
+          "type": "number",
+          "description": "Normalized horizontal state or secondary counter."
+        },
+        "z": {
+          "type": "number",
+          "description": "Normalized forward progress or primary live counter (e.g. runner %, pull count)."
+        },
+        "flag": {
+          "type": "number",
+          "description": "Discrete status flag (e.g. 0=idle/go, 1=moving/chant, 2=stunned/look, 3=goal)."
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Short discrete event label (go, chant, look, move, stop, caught, goal, pull)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest state update."
+        }
+      },
+      "required": ["uid", "seatIndex", "roundKey", "seq", "score", "x", "z", "flag", "action", "updatedAt"]
     }
   },
   "firestore": {
@@ -226,6 +282,10 @@
     "/rooms/{roomId}/scores/{scoreId}": {
       "schema": { "$ref": "#/entities/MiniGameScore" },
       "description": "Per-player mini-game score submissions for the active round."
+    },
+    "/rooms/{roomId}/live/{memberUid}": {
+      "schema": { "$ref": "#/entities/LiveMiniGameState" },
+      "description": "Real-time gameplay state per participant for synchronized online mini-games."
     }
   }
 }

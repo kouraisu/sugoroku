@@ -59,6 +59,7 @@ export interface StepPlanResult {
   landedTileId: number;
   remainingSteps: number;
   awaitingBranch: boolean;
+  awaitingMandatoryShop: boolean;
   branchOptions: number[];
   reachedGoal: boolean;
 }
@@ -88,6 +89,7 @@ export function planBoardSteps(
         landedTileId: currentId,
         remainingSteps: 0,
         awaitingBranch: false,
+        awaitingMandatoryShop: false,
         branchOptions: [],
         reachedGoal: tile.type === 'goal',
       };
@@ -99,6 +101,7 @@ export function planBoardSteps(
         landedTileId: currentId,
         remainingSteps: remaining,
         awaitingBranch: true,
+        awaitingMandatoryShop: false,
         branchOptions: [...tile.nextIds],
         reachedGoal: false,
       };
@@ -115,8 +118,21 @@ export function planBoardSteps(
         landedTileId: currentId,
         remainingSteps: 0,
         awaitingBranch: false,
+        awaitingMandatoryShop: false,
         branchOptions: [],
         reachedGoal: true,
+      };
+    }
+
+    if (landed.type === 'shop' && landed.mandatoryStop) {
+      return {
+        visitedTileIds,
+        landedTileId: currentId,
+        remainingSteps: remaining,
+        awaitingBranch: false,
+        awaitingMandatoryShop: true,
+        branchOptions: [],
+        reachedGoal: false,
       };
     }
   }
@@ -126,6 +142,7 @@ export function planBoardSteps(
     landedTileId: currentId,
     remainingSteps: 0,
     awaitingBranch: false,
+    awaitingMandatoryShop: false,
     branchOptions: [],
     reachedGoal: getTileById(course, currentId).type === 'goal',
   };
@@ -194,22 +211,64 @@ export function generateFestivalEvent(rng: () => number = Math.random): EventOut
   return pool[Math.floor(rng() * pool.length)];
 }
 
+const CLOUD_WIND_CYCLE = [-1, 1, -2, 0, 1, -1, 0, -2] as const;
+const SNOW_SLIDE_CYCLE = [1, 3, 2, 1, 2, 3] as const;
+
 /**
- * Unique stage gimmick: extra step bonus & instant coin bonus from dice roll.
+ * Turn-synchronized stage dice shift so online friends always see the exact
+ * same wind/slope modifier without extra network writes.
+ * - `cloud`: cycles across [-2, -1, 0, 1]
+ * - `snow`: cycles across [1, 2, 3]
+ */
+export function getDynamicCourseDiceShift(
+  courseId: BoardCourseId,
+  turnNumber: number,
+): { delta: number; label: string } | null {
+  const safeTurn = Math.max(1, Math.round(turnNumber));
+  if (courseId === 'cloud') {
+    const delta = CLOUD_WIND_CYCLE[(safeTurn - 1) % CLOUD_WIND_CYCLE.length];
+    const dir =
+      delta === -2
+        ? '大向かい風 -2'
+        : delta === -1
+          ? '向かい風 -1'
+          : delta === 0
+            ? '無風 ±0'
+            : '追い風 +1';
+    return { delta, label: dir };
+  }
+  if (courseId === 'snow') {
+    const delta = SNOW_SLIDE_CYCLE[(safeTurn - 1) % SNOW_SLIDE_CYCLE.length];
+    return { delta, label: `雪山滑走 +${delta}` };
+  }
+  return null;
+}
+
+/**
+ * Unique stage gimmick: extra step bonus (or headwind penalty) & instant coin bonus from dice roll.
  */
 export function getCourseDiceEffect(
   courseId: BoardCourseId,
   diceValues: number[],
+  turnNumber = 1,
 ): { extraSteps: number; coinBonus: number; label: string | null } {
-  const sum = diceValues.reduce((a, b) => a + b, 0);
-  if (courseId === 'cloud') {
-    return { extraSteps: 1, coinBonus: 0, label: '追い風 +1マス！' };
+  const dynamicShift = getDynamicCourseDiceShift(courseId, turnNumber);
+  if (courseId === 'cloud' && dynamicShift) {
+    return {
+      extraSteps: dynamicShift.delta,
+      coinBonus: 0,
+      label: dynamicShift.delta === 0 ? null : `${dynamicShift.label}マス`,
+    };
   }
-  if (courseId === 'snow' && sum > 0 && sum % 2 === 0) {
-    return { extraSteps: 1, coinBonus: 0, label: '氷滑走 +1マス！' };
+  if (courseId === 'snow' && dynamicShift) {
+    return {
+      extraSteps: dynamicShift.delta,
+      coinBonus: 0,
+      label: `${dynamicShift.label}マス！`,
+    };
   }
   if (courseId === 'ocean' && diceValues.includes(1)) {
-    return { extraSteps: 2, coinBonus: 0, label: '海流ブースト +2マス！' };
+    return { extraSteps: 2, coinBonus: 0, label: '深海潮流 +2マス！' };
   }
   if (courseId === 'volcano' && diceValues.includes(6)) {
     return { extraSteps: 0, coinBonus: 12, label: '噴火フィーバー +12枚！' };
@@ -235,6 +294,84 @@ export function getCourseOnsenCoinBonus(courseId: BoardCourseId): number {
   return courseId === 'snow' ? 10 : 0;
 }
 
+export function applySpecialEventEffect(
+  players: PlayerState[],
+  actorIdx: number,
+  effect: NonNullable<EventOutcome['specialEffect']>,
+  rng: () => number = Math.random,
+): { players: PlayerState[]; summaryText: string; affectedIndex: number } {
+  if (effect === 'ink_blind') {
+    const updated = players.map((p, idx) =>
+      idx === actorIdx ? { ...p, inkBlinded: true } : p,
+    );
+    return {
+      players: updated,
+      summaryText: `${players[actorIdx].name} はタコの墨で次の分岐が自動選択になる！`,
+      affectedIndex: actorIdx,
+    };
+  }
+
+  if (effect === 'oarfish_rescue') {
+    const rankedByPos = players
+      .map((p, idx) => ({ idx, tileId: p.tileId, stars: p.stars, coins: p.coins }))
+      .sort((a, b) => b.tileId - a.tileId || b.stars - a.stars || b.coins - a.coins);
+    const lastEntry = rankedByPos[rankedByPos.length - 1];
+    const targetEntry =
+      rankedByPos.length >= 3
+        ? rankedByPos[1]
+        : rankedByPos[0];
+    const destTileId =
+      lastEntry && targetEntry && lastEntry.idx !== targetEntry.idx
+        ? Math.max(lastEntry.tileId, targetEntry.tileId)
+        : lastEntry?.tileId ?? 0;
+
+    const updated = players.map((p, idx) =>
+      idx === lastEntry.idx ? { ...p, tileId: destTileId } : p,
+    );
+    const moved = lastEntry.idx !== targetEntry.idx && destTileId > lastEntry.tileId;
+    return {
+      players: updated,
+      summaryText: moved
+        ? `リュウグウノツカイが最下位の ${players[lastEntry.idx].name} を2位の位置まで運んだ！`
+        : `${players[lastEntry.idx].name} にリュウグウノツカイがエールを送った！`,
+      affectedIndex: lastEntry.idx,
+    };
+  }
+
+  if (effect === 'whirlpool_swap') {
+    const others = players
+      .map((p, idx) => ({ idx, tileId: p.tileId, name: p.name }))
+      .filter((o) => o.idx !== actorIdx);
+    if (others.length === 0) {
+      return {
+        players,
+        summaryText: '渦潮が空振りした…',
+        affectedIndex: actorIdx,
+      };
+    }
+    const target = others[Math.floor(rng() * others.length)];
+    const actorTile = players[actorIdx].tileId;
+    const updated = players.map((p, idx) => {
+      if (idx === actorIdx) return { ...p, tileId: target.tileId };
+      if (idx === target.idx) return { ...p, tileId: actorTile };
+      return p;
+    });
+    return {
+      players: updated,
+      summaryText: `大渦潮で ${players[actorIdx].name} と ${target.name} の位置が入れ替わった！`,
+      affectedIndex: actorIdx,
+    };
+  }
+
+  // crab_coin_rain: every player gets +10 bonus coins
+  const updated = players.map((p) => ({ ...p, coins: p.coins + 10 }));
+  return {
+    players: updated,
+    summaryText: '黄金カニの大還元！全員に +10 コインが降ってきた！',
+    affectedIndex: actorIdx,
+  };
+}
+
 export function generateCourseEvent(
   courseId: BoardCourseId,
   rng: () => number = Math.random,
@@ -242,37 +379,48 @@ export function generateCourseEvent(
   if (courseId === 'ocean') {
     const pool: EventOutcome[] = [
       {
-        title: '大間の本マグロ一本釣り！',
-        description: '大トロが競りで高騰！大量の漁港コインを獲得！',
-        coinDelta: 35,
-        starDelta: 0,
-        moveDelta: 0,
-      },
-      {
-        title: '竜宮城からの玉手箱！',
-        description: '中からきらめく幸運のスター(★)が飛び出した！',
-        coinDelta: 10,
-        starDelta: 1,
-        moveDelta: 0,
-      },
-      {
-        title: 'イセエビ大漁まつり！',
-        description: '海の幸を味わって元気いっぱい2マス前進！',
-        coinDelta: 18,
-        starDelta: 0,
-        moveDelta: 2,
-      },
-      {
         title: '巨大タコの墨アタック！',
-        description: '視界が真っ黒に…網の修理代で少しコイン減少。',
-        coinDelta: -12,
+        description: '真っ黒な墨で視界ゼロ…次の選択肢（分岐）が自動で選ばれるぞ！',
+        coinDelta: -8,
         starDelta: 0,
         moveDelta: 0,
+        specialEffect: 'ink_blind',
       },
       {
-        title: 'ウニ＆イクラ丼のごちそう！',
-        description: '潮風の中でお宝アイテムを拾った！',
-        coinDelta: 12,
+        title: 'リュウグウノツカイの奇跡！',
+        description: '深海の使者が最下位の人を2位の位置まで一気に運んでくれる！',
+        coinDelta: 0,
+        starDelta: 0,
+        moveDelta: 0,
+        specialEffect: 'oarfish_rescue',
+      },
+      {
+        title: '大渦潮シャッフル！',
+        description: '激しい渦潮に巻き込まれ、ライバル1人と立ち位置が入れ替わる！',
+        coinDelta: 0,
+        starDelta: 0,
+        moveDelta: 0,
+        specialEffect: 'whirlpool_swap',
+      },
+      {
+        title: '黄金カニの大還元！',
+        description: '深海の黄金カニがコインをばら撒いた！全員+10枚、さらに自分+20枚！',
+        coinDelta: 20,
+        starDelta: 0,
+        moveDelta: 0,
+        specialEffect: 'crab_coin_rain',
+      },
+      {
+        title: 'クジラの潮吹き大ジャンプ！',
+        description: '巨大な潮吹きで海の中を勢いよく+5マス前進＆+15枚！',
+        coinDelta: 15,
+        starDelta: 0,
+        moveDelta: 5,
+      },
+      {
+        title: '深海の真珠＆竜宮玉手箱！',
+        description: '光り輝く大真珠(+22枚)とお宝アイテムを手に入れた！',
+        coinDelta: 22,
         starDelta: 0,
         moveDelta: 0,
         grantItem: pickRandomItem(rng),
@@ -1239,3 +1387,41 @@ export function chooseCpuShopAction(
   return { type: 'skip' };
 }
 
+/**
+ * Finds the shortest forward path along `tile.nextIds` (excluding warps) from
+ * `fromTileId` to `toTileId`. Returns the ordered list of tile IDs to visit
+ * (excluding `fromTileId`, ending at `toTileId`). If no forward path exists
+ * within `maxSteps` (for example a warp, swap item, or goal loop back to start),
+ * falls back to `[toTileId]` so intentional warps jump directly.
+ */
+export function findBoardPath(
+  course: BoardCourse,
+  fromTileId: number,
+  toTileId: number,
+  maxSteps = 18,
+): number[] {
+  if (fromTileId === toTileId) return [];
+  const queue: number[][] = [[fromTileId]];
+  const visited = new Set<number>([fromTileId]);
+
+  while (queue.length > 0) {
+    const path = queue.shift()!;
+    const currentId = path[path.length - 1];
+    if (path.length - 1 >= maxSteps) continue;
+
+    const tile = course.tiles.find((t) => t.id === currentId);
+    if (!tile) continue;
+
+    for (const nextId of tile.nextIds) {
+      if (nextId === toTileId) {
+        return [...path.slice(1), nextId];
+      }
+      if (!visited.has(nextId)) {
+        visited.add(nextId);
+        queue.push([...path, nextId]);
+      }
+    }
+  }
+
+  return [toTileId];
+}

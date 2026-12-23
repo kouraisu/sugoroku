@@ -28,6 +28,7 @@ import {
   createInitialPlayers,
   generateCourseEvent,
   generateLandmarkEvent,
+  applySpecialEventEffect,
   getCourseDiceEffect,
   getCourseOnsenCoinBonus,
   getCourseShieldCounterBonus,
@@ -210,6 +211,8 @@ export default function App() {
   );
   const [pendingEvent, setPendingEvent] = useState<EventOutcome | null>(null);
   const [shopStarBought, setShopStarBought] = useState<boolean>(false);
+  const [shopIsMandatory, setShopIsMandatory] = useState<boolean>(false);
+  const [shopRemainingSteps, setShopRemainingSteps] = useState<number>(0);
   const [activeMiniGame, setActiveMiniGame] = useState<{
     id: MiniGameId;
     isPractice: boolean;
@@ -246,6 +249,8 @@ export default function App() {
   const firebaseUserRef = useRef<User | null>(null);
   firebaseUserRef.current = firebaseUser;
   const resolvingOnlineRoundRef = useRef<string>('');
+  const localTurnKeyRef = useRef<string>('');
+  const prevOnlineRoomRef = useRef<OnlineRoomData | null>(null);
 
   const isOnlineMatch = Boolean(activeRoomId && onlineRoom && onlineRoom.status === 'playing');
   const isOnlineHost = Boolean(isOnlineMatch && firebaseUser && onlineRoom?.hostId === firebaseUser.uid);
@@ -391,24 +396,72 @@ export default function App() {
     }
 
     const unsubRoom = subscribeRoom(activeRoomId, (room) => {
+      const prevRoom = prevOnlineRoomRef.current;
+      prevOnlineRoomRef.current = room;
       setOnlineRoom(room);
-      if (!room) return;
+      if (!room) {
+        localTurnKeyRef.current = '';
+        return;
+      }
       setCourseId(room.courseId);
       setWinRule(room.winRule);
       setCpuDifficulty(room.cpuDifficulty);
 
       if (room.status === 'playing' && room.players.length > 0) {
         setShowOnlineLobby(false);
-        setPlayers(room.players);
-        setCurrentPlayerIndex(room.currentPlayerIndex);
-        setTurnNumber(room.turnNumber);
-        setPhase(room.phase);
-        setDiceValues(room.diceValues.length > 0 ? room.diceValues : [1]);
-        setDiceBonus(room.diceBonus);
-        setStatusMessage(room.statusMessage);
+        const incomingTurnKey = `${room.turnNumber}-${room.currentPlayerIndex}`;
+        const isMyActiveSeat =
+          room.activeUid === firebaseUser.uid ||
+          (!room.activeUid && room.hostId === firebaseUser.uid);
+        const shouldIgnoreEcho =
+          isMyActiveSeat &&
+          localTurnKeyRef.current === incomingTurnKey &&
+          !room.pendingMiniGame;
+
+        if (!shouldIgnoreEcho) {
+          const isObserver = !isMyActiveSeat;
+          const sameTurnAsPrev =
+            prevRoom &&
+            prevRoom.status === 'playing' &&
+            prevRoom.turnNumber === room.turnNumber &&
+            prevRoom.currentPlayerIndex === room.currentPlayerIndex;
+
+          // Play remote friend's dice result feedback when their roll finishes
+          if (
+            isObserver &&
+            sameTurnAsPrev &&
+            prevRoom.phase === 'rolling' &&
+            room.phase === 'moving'
+          ) {
+            const total =
+              room.diceValues.reduce((sum, v) => sum + v, 0) + room.diceBonus;
+            const actor = room.players[room.currentPlayerIndex];
+            const isHighRoll =
+              room.diceValues.length > 1 ? total >= 10 : total >= 5;
+            sound.playDiceResult(isHighRoll);
+            if (actor) {
+              emitFx('roll_result', room.currentPlayerIndex, isHighRoll ? '大当たり！' : `${actor.name} の出目`, {
+                subtitle: room.diceBonus > 0 ? `ボーナス+${room.diceBonus}` : undefined,
+                accent: CHARACTERS[actor.characterId].color,
+                valueText: `${total}`,
+                durationMs: 1150,
+              });
+            }
+          }
+
+          localTurnKeyRef.current = incomingTurnKey;
+          setPlayers(room.players);
+          setCurrentPlayerIndex(room.currentPlayerIndex);
+          setTurnNumber(room.turnNumber);
+          setPhase(room.phase);
+          setDiceValues(room.diceValues.length > 0 ? room.diceValues : [1]);
+          setDiceBonus(room.diceBonus);
+          setStatusMessage(room.statusMessage);
+        }
         setScreenState((prev) => (prev === 'title' ? 'playing' : prev));
       } else if (room.status === 'finished' && room.players.length > 0) {
         setShowOnlineLobby(false);
+        localTurnKeyRef.current = '';
         setPlayers(room.players);
         setFinalRankings(calculateFinalRankings(room.players, room.winRule));
         setScreenState('gameover');
@@ -586,6 +639,8 @@ export default function App() {
     setBranchInfo(null);
     setPendingEvent(null);
     setShopStarBought(false);
+    setShopIsMandatory(false);
+    setShopRemainingSteps(0);
     setActiveMiniGame(null);
     setShowCatalog(false);
     setFinalRankings([]);
@@ -722,10 +777,12 @@ export default function App() {
         accent: CHARACTERS[nextPlayer.characterId].color,
         durationMs: 1100,
       });
+      const nextTurnNum = wrappedRound ? turnNumber + 1 : turnNumber;
+      localTurnKeyRef.current = `${nextTurnNum}-${nextIndex}`;
       pushOnlineSnapshot({
         players: latestPlayers,
         currentPlayerIndex: nextIndex,
-        turnNumber: wrappedRound ? turnNumber + 1 : turnNumber,
+        turnNumber: nextTurnNum,
         phase: 'ready',
         diceValues,
         diceBonus: 0,
@@ -784,7 +841,17 @@ export default function App() {
             valueText: '★+1',
             durationMs: 1600,
           });
-          setStatusMessage(`${actor.name} がゴール到達！★+1 & +30枚を獲得してスタートへ！`);
+          const goalMsg = `${actor.name} がゴール到達！★+1 & +30枚を獲得してスタートへ！`;
+          setStatusMessage(goalMsg);
+          pushOnlineSnapshot({
+            players: updated,
+            currentPlayerIndex: actorIdx,
+            turnNumber,
+            phase: 'moving',
+            diceValues,
+            diceBonus,
+            statusMessage: goalMsg,
+          });
           scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1350, actor.isCpu);
           return;
         }
@@ -908,7 +975,17 @@ export default function App() {
           idx === actorIdx ? { ...p, tileId: destId } : p,
         );
         setPlayers(updated);
-        setStatusMessage(`${actor.name} は不思議な鳥居で一気にワープ！`);
+        const warpMsg = `${actor.name} は不思議な鳥居で一気にワープ！`;
+        setStatusMessage(warpMsg);
+        pushOnlineSnapshot({
+          players: updated,
+          currentPlayerIndex: actorIdx,
+          turnNumber,
+          phase: 'moving',
+          diceValues,
+          diceBonus,
+          statusMessage: warpMsg,
+        });
         scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1150, actor.isCpu);
         return;
       }
@@ -954,8 +1031,20 @@ export default function App() {
           }
         } else {
           setShopStarBought(false);
+          setShopIsMandatory(Boolean(tile.mandatoryStop));
+          setShopRemainingSteps(0);
           setPhase('shop');
-          setStatusMessage(`${actor.name} はお祭り道具屋に立ち寄った！`);
+          const shopMsg = `${actor.name} はお祭り道具屋に立ち寄った！`;
+          setStatusMessage(shopMsg);
+          pushOnlineSnapshot({
+            players: currentPlayers,
+            currentPlayerIndex: actorIdx,
+            turnNumber,
+            phase: 'shop',
+            diceValues,
+            diceBonus,
+            statusMessage: shopMsg,
+          });
         }
         return;
       }
@@ -969,7 +1058,7 @@ export default function App() {
           durationMs: 1300,
         });
         if (actor.isCpu) {
-          const updated = currentPlayers.map((p, idx) => {
+          let updated = currentPlayers.map((p, idx) => {
             if (idx !== actorIdx) return p;
             const nextItems =
               outcome.grantItem && p.items.length < 3
@@ -982,10 +1071,36 @@ export default function App() {
               items: nextItems,
             };
           });
+          let evMsg = `${actor.name}: ${outcome.title}`;
+          if (outcome.specialEffect) {
+            const sp = applySpecialEventEffect(updated, actorIdx, outcome.specialEffect);
+            updated = sp.players;
+            evMsg = sp.summaryText;
+            if (outcome.specialEffect === 'oarfish_rescue' || outcome.specialEffect === 'whirlpool_swap') {
+              sound.playWarp();
+              pushOnlineSnapshot({
+                players: updated,
+                currentPlayerIndex: actorIdx,
+                turnNumber,
+                phase: 'moving',
+                diceValues,
+                diceBonus,
+                statusMessage: evMsg,
+              });
+            }
+          }
           setPlayers(updated);
           if (checkStarTargetWin(updated)) return;
-          setStatusMessage(`${actor.name}: ${outcome.title}`);
-          scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1150, actor.isCpu);
+          setStatusMessage(evMsg);
+          if (outcome.moveDelta > 0) {
+            scheduleCpuFinish(
+              () => animateStepSequence(updated[actorIdx].tileId, outcome.moveDelta, updated, actorIdx),
+              900,
+              true,
+            );
+          } else {
+            scheduleCpuFinish(() => advanceTurn(updated, actorIdx), 1150, actor.isCpu);
+          }
         } else {
           setPendingEvent(outcome);
           setPhase('tile_event');
@@ -1116,10 +1231,14 @@ export default function App() {
       checkStarTargetWin,
       course,
       cpuDifficulty,
+      diceBonus,
+      diceValues,
       emitFx,
       finishMatchWithGoal,
       launchBoardMiniGame,
+      pushOnlineSnapshot,
       scheduleCpuFinish,
+      turnNumber,
       winRule,
     ],
   );
@@ -1130,6 +1249,7 @@ export default function App() {
       steps: number,
       workingPlayers: PlayerState[],
       actorIdx: number,
+      syncMeta?: { diceValues: number[]; diceBonus: number; statusMessage: string },
     ) => {
       const plan = planBoardSteps(course, startTileId, steps);
       const path = plan.visitedTileIds;
@@ -1137,14 +1257,39 @@ export default function App() {
       const actorRef = workingPlayers[actorIdx];
       const stepMs = cpuDelay(260, actorRef.isCpu);
 
+      // Push segment destination immediately so remote friends smoothly hop tile-by-tile
+      if (path.length > 0 && activeRoomIdRef.current && onlineRoomRef.current?.status === 'playing') {
+        const destPlayers = workingPlayers.map((p, idx) =>
+          idx === actorIdx ? { ...p, tileId: plan.landedTileId } : p,
+        );
+        pushOnlineSnapshot({
+          players: destPlayers,
+          currentPlayerIndex: actorIdx,
+          turnNumber,
+          phase: 'moving',
+          diceValues: syncMeta?.diceValues ?? diceValues,
+          diceBonus: syncMeta?.diceBonus ?? diceBonus,
+          statusMessage: syncMeta?.statusMessage ?? statusMessage,
+        });
+      }
+
       if (path.length === 0) {
         if (plan.awaitingBranch) {
           const actor = workingPlayers[actorIdx];
-          if (actor.isCpu) {
+          if (actor.isCpu || actor.inkBlinded) {
             const forkTile = getTileById(course, plan.landedTileId);
-            const chosen = chooseCpuBranchTarget(course, forkTile.nextIds, cpuDifficulty);
+            const chosen = actor.inkBlinded
+              ? forkTile.nextIds[Math.floor(Math.random() * forkTile.nextIds.length)]
+              : chooseCpuBranchTarget(course, forkTile.nextIds, cpuDifficulty);
+            if (actor.inkBlinded) {
+              emitFx('minus', actorIdx, 'タコ墨で自動選択！', {
+                subtitle: `${actor.name} の進路がランダム決定！`,
+                accent: '#0F172A',
+                durationMs: 1200,
+              });
+            }
             const afterBranch = workingPlayers.map((p, idx) =>
-              idx === actorIdx ? { ...p, tileId: chosen } : p,
+              idx === actorIdx ? { ...p, tileId: chosen, inkBlinded: false } : p,
             );
             setPlayers(afterBranch);
             sound.playStep();
@@ -1158,6 +1303,15 @@ export default function App() {
               remainingSteps: plan.remainingSteps,
             });
             setPhase('branch_choice');
+            pushOnlineSnapshot({
+              players: workingPlayers,
+              currentPlayerIndex: actorIdx,
+              turnNumber,
+              phase: 'branch_choice',
+              diceValues: syncMeta?.diceValues ?? diceValues,
+              diceBonus: syncMeta?.diceBonus ?? diceBonus,
+              statusMessage: `${actor.name} が分岐ルートを選択中…`,
+            });
           }
           return;
         }
@@ -1174,15 +1328,96 @@ export default function App() {
           setPlayers(latest);
 
           if (stepIdx === path.length - 1) {
-            if (plan.awaitingBranch) {
+            if (plan.awaitingMandatoryShop) {
               const actor = latest[actorIdx];
+              const remAfterShop = plan.remainingSteps;
+              sound.playShopBell();
+              emitFx('shop', actorIdx, '必ず停車！大売店', {
+                subtitle:
+                  remAfterShop > 0
+                    ? `${actor.name} · 買い物後に残り${remAfterShop}マス`
+                    : `${actor.name} がお買い物！`,
+                accent: '#EA580C',
+                valueText: 'SHOP!',
+                durationMs: 1250,
+              });
               if (actor.isCpu) {
+                const decision = chooseCpuShopAction(actor, cpuDifficulty, winRule);
+                let afterShop = latest;
+                if (decision.type === 'buy_star') {
+                  sound.playStarGet();
+                  afterShop = latest.map((p, idx) =>
+                    idx === actorIdx
+                      ? { ...p, coins: p.coins - STAR_SHOP_PRICE, stars: p.stars + 1 }
+                      : p,
+                  );
+                  setPlayers(afterShop);
+                  if (checkStarTargetWin(afterShop)) return;
+                  setStatusMessage(`${actor.name} は必ず停車の売店で「お祭りスター (★+1)」に交換した！`);
+                } else if (decision.type === 'buy_item' && actor.items.length < 3) {
+                  const boughtItem = ITEMS[decision.itemId];
+                  sound.playCoin();
+                  afterShop = latest.map((p, idx) =>
+                    idx === actorIdx
+                      ? {
+                          ...p,
+                          coins: p.coins - boughtItem.price,
+                          items: [...p.items, decision.itemId],
+                        }
+                      : p,
+                  );
+                  setPlayers(afterShop);
+                  setStatusMessage(`${actor.name} は必ず停車の売店で「${boughtItem.name}」を購入した！`);
+                } else {
+                  setStatusMessage(`${actor.name} は必ず停車の売店を通過した。`);
+                }
+                if (remAfterShop > 0) {
+                  scheduleCpuFinish(
+                    () => animateStepSequence(plan.landedTileId, remAfterShop, afterShop, actorIdx),
+                    900,
+                    true,
+                  );
+                } else {
+                  scheduleCpuFinish(() => advanceTurn(afterShop, actorIdx), 900, true);
+                }
+              } else {
+                const shopMsg =
+                  remAfterShop > 0
+                    ? `${actor.name} は必ず停車の売店に停止！（買い物後に残り ${remAfterShop} マス）`
+                    : `${actor.name} は必ず停車の売店に立ち寄った！`;
+                setShopStarBought(false);
+                setShopIsMandatory(true);
+                setShopRemainingSteps(remAfterShop);
+                setPhase('shop');
+                setStatusMessage(shopMsg);
+                pushOnlineSnapshot({
+                  players: latest,
+                  currentPlayerIndex: actorIdx,
+                  turnNumber,
+                  phase: 'shop',
+                  diceValues: syncMeta?.diceValues ?? diceValues,
+                  diceBonus: syncMeta?.diceBonus ?? diceBonus,
+                  statusMessage: shopMsg,
+                });
+              }
+            } else if (plan.awaitingBranch) {
+              const actor = latest[actorIdx];
+              if (actor.isCpu || actor.inkBlinded) {
                 const forkTile = getTileById(course, plan.landedTileId);
-                const chosen = chooseCpuBranchTarget(course, forkTile.nextIds, cpuDifficulty);
+                const chosen = actor.inkBlinded
+                  ? forkTile.nextIds[Math.floor(Math.random() * forkTile.nextIds.length)]
+                  : chooseCpuBranchTarget(course, forkTile.nextIds, cpuDifficulty);
+                if (actor.inkBlinded) {
+                  emitFx('minus', actorIdx, 'タコ墨で自動選択！', {
+                    subtitle: `${actor.name} の進路がランダム決定！`,
+                    accent: '#0F172A',
+                    durationMs: 1200,
+                  });
+                }
                 scheduleTimer(() => {
                   sound.playStep();
                   const branched = latest.map((p, idx) =>
-                    idx === actorIdx ? { ...p, tileId: chosen } : p,
+                    idx === actorIdx ? { ...p, tileId: chosen, inkBlinded: false } : p,
                   );
                   setPlayers(branched);
                   scheduleTimer(
@@ -1197,6 +1432,15 @@ export default function App() {
                   remainingSteps: plan.remainingSteps,
                 });
                 setPhase('branch_choice');
+                pushOnlineSnapshot({
+                  players: latest,
+                  currentPlayerIndex: actorIdx,
+                  turnNumber,
+                  phase: 'branch_choice',
+                  diceValues: syncMeta?.diceValues ?? diceValues,
+                  diceBonus: syncMeta?.diceBonus ?? diceBonus,
+                  statusMessage: `${actor.name} が分岐ルートを選択中…`,
+                });
               }
             } else {
               scheduleTimer(() => resolveLandedTile(plan.landedTileId, latest, actorIdx), stepMs);
@@ -1205,7 +1449,7 @@ export default function App() {
         }, (stepIdx + 1) * stepMs);
       });
     },
-    [course, cpuDelay, cpuDifficulty, resolveLandedTile, scheduleTimer],
+    [advanceTurn, checkStarTargetWin, course, cpuDelay, cpuDifficulty, diceBonus, diceValues, emitFx, pushOnlineSnapshot, resolveLandedTile, scheduleCpuFinish, scheduleTimer, statusMessage, turnNumber, winRule],
   );
 
   const handleRollDice = useCallback(() => {
@@ -1214,8 +1458,19 @@ export default function App() {
     const actor = players[currentPlayerIndex];
     const rollMs = cpuDelay(520, actor.isCpu);
     const tickMs = cpuDelay(85, actor.isCpu);
+    localTurnKeyRef.current = `${turnNumber}-${currentPlayerIndex}`;
+    const rollingMsg = `${actor.name} がサイコロを振っています…`;
     setPhase('rolling');
-    setStatusMessage(`${actor.name} がサイコロを振っています…`);
+    setStatusMessage(rollingMsg);
+    pushOnlineSnapshot({
+      players,
+      currentPlayerIndex,
+      turnNumber,
+      phase: 'rolling',
+      diceValues,
+      diceBonus,
+      statusMessage: rollingMsg,
+    });
 
     for (let i = 0; i < 5; i++) {
       scheduleTimer(() => {
@@ -1230,9 +1485,10 @@ export default function App() {
 
     scheduleTimer(() => {
       const rolled = rollDiceForPlayer(actor);
-      const stageEffect = getCourseDiceEffect(course.id, rolled.dice);
-      const finalBonus = rolled.bonus + stageEffect.extraSteps;
-      const finalTotal = rolled.total + stageEffect.extraSteps;
+      const stageEffect = getCourseDiceEffect(course.id, rolled.dice, turnNumber);
+      const finalBonusRaw = rolled.bonus + stageEffect.extraSteps;
+      const finalBonus = Math.max(0, finalBonusRaw);
+      const finalTotal = Math.max(1, rolled.total + stageEffect.extraSteps);
       setDiceValues(rolled.dice);
       setDiceBonus(finalBonus);
       const clearedPlayers = players.map((p, idx) =>
@@ -1262,14 +1518,17 @@ export default function App() {
           durationMs: 1150,
         },
       );
-      setStatusMessage(
-        stageEffect.label
-          ? `${actor.name} の出目は ${finalTotal}！（${stageEffect.label}）`
-          : `${actor.name} の出目は ${finalTotal}！`,
-      );
-      animateStepSequence(actor.tileId, finalTotal, clearedPlayers, currentPlayerIndex);
+      const rollMsg = stageEffect.label
+        ? `${actor.name} の出目は ${finalTotal}！（${stageEffect.label}）`
+        : `${actor.name} の出目は ${finalTotal}！`;
+      setStatusMessage(rollMsg);
+      animateStepSequence(actor.tileId, finalTotal, clearedPlayers, currentPlayerIndex, {
+        diceValues: rolled.dice,
+        diceBonus: finalBonus,
+        statusMessage: rollMsg,
+      });
     }, rollMs);
-  }, [animateStepSequence, course.id, cpuDelay, currentPlayerIndex, emitFx, isMyOnlineTurn, isOnlineMatch, phase, players, scheduleTimer, screenState]);
+  }, [animateStepSequence, course.id, cpuDelay, currentPlayerIndex, diceBonus, diceValues, emitFx, isMyOnlineTurn, isOnlineMatch, phase, players, pushOnlineSnapshot, scheduleTimer, screenState, turnNumber]);
 
   // CPU Turn Auto-Trigger (uses pre-roll items according to cpuDifficulty; host drives online CPUs)
   useEffect(() => {
@@ -1323,7 +1582,17 @@ export default function App() {
           valueText: 'SWAP!',
           durationMs: 1350,
         });
-        setStatusMessage(`${actor.name} は入れ替えの術で ${target.name} と場所を交代！`);
+        const swapMsg = `${actor.name} は入れ替えの術で ${target.name} と場所を交代！`;
+        setStatusMessage(swapMsg);
+        pushOnlineSnapshot({
+          players: updated,
+          currentPlayerIndex,
+          turnNumber,
+          phase: 'ready',
+          diceValues,
+          diceBonus,
+          statusMessage: swapMsg,
+        });
         return;
       }
     }
@@ -1351,7 +1620,17 @@ export default function App() {
       valueText: itemId === 'golden_coin' ? '+20' : itemId === 'power_plus3' ? '+3' : undefined,
       durationMs: 1200,
     });
-    setStatusMessage(`${actor.name} は「${ITEMS[itemId].name}」を使った！`);
+    const useMsg = `${actor.name} は「${ITEMS[itemId].name}」を使った！`;
+    setStatusMessage(useMsg);
+    pushOnlineSnapshot({
+      players: updated,
+      currentPlayerIndex,
+      turnNumber,
+      phase: 'ready',
+      diceValues,
+      diceBonus,
+      statusMessage: useMsg,
+    });
   };
 
   const handleBranchChoose = (nextTileId: number) => {
@@ -1363,6 +1642,17 @@ export default function App() {
       idx === currentPlayerIndex ? { ...p, tileId: nextTileId } : p,
     );
     setPlayers(updated);
+    if (rem <= 0) {
+      pushOnlineSnapshot({
+        players: updated,
+        currentPlayerIndex,
+        turnNumber,
+        phase: 'moving',
+        diceValues,
+        diceBonus,
+        statusMessage: `${players[currentPlayerIndex].name} がルートを決定！`,
+      });
+    }
     scheduleTimer(() => {
       animateStepSequence(nextTileId, rem, updated, currentPlayerIndex);
     }, 260);
@@ -1372,7 +1662,7 @@ export default function App() {
     if (!pendingEvent) return;
     const ev = pendingEvent;
     setPendingEvent(null);
-    const updated = players.map((p, idx) => {
+    let updated = players.map((p, idx) => {
       if (idx !== currentPlayerIndex) return p;
       const nextItems =
         ev.grantItem && p.items.length < 3 ? [...p.items, ev.grantItem] : p.items;
@@ -1383,6 +1673,31 @@ export default function App() {
         items: nextItems,
       };
     });
+
+    if (ev.specialEffect) {
+      const sp = applySpecialEventEffect(updated, currentPlayerIndex, ev.specialEffect);
+      updated = sp.players;
+      setStatusMessage(sp.summaryText);
+      if (ev.specialEffect === 'oarfish_rescue' || ev.specialEffect === 'whirlpool_swap') {
+        sound.playWarp();
+        emitFx('warp', sp.affectedIndex, ev.title, {
+          subtitle: sp.summaryText,
+          accent: '#0891B2',
+          valueText: 'MOVE!',
+          durationMs: 1650,
+        });
+        pushOnlineSnapshot({
+          players: updated,
+          currentPlayerIndex,
+          turnNumber,
+          phase: 'moving',
+          diceValues,
+          diceBonus,
+          statusMessage: sp.summaryText,
+        });
+      }
+    }
+
     setPlayers(updated);
 
     if (checkStarTargetWin(updated)) return;
@@ -1430,8 +1745,22 @@ export default function App() {
   };
 
   const handleShopClose = () => {
+    const rem = shopRemainingSteps;
     setShopStarBought(false);
-    advanceTurn(players, currentPlayerIndex);
+    setShopIsMandatory(false);
+    setShopRemainingSteps(0);
+    if (rem > 0) {
+      const actor = players[currentPlayerIndex];
+      const resumeMsg = `${actor.name} が残り ${rem} マスを進みます！`;
+      setStatusMessage(resumeMsg);
+      animateStepSequence(actor.tileId, rem, players, currentPlayerIndex, {
+        diceValues,
+        diceBonus,
+        statusMessage: resumeMsg,
+      });
+    } else {
+      advanceTurn(players, currentPlayerIndex);
+    }
   };
 
   const handleCompleteBoardMiniGame = (results: MiniGameParticipantResult[]) => {
@@ -1732,7 +2061,7 @@ export default function App() {
       )}
 
       {/* Branch Fork Modal */}
-      {screenState === 'playing' && phase === 'branch_choice' && branchInfo && (
+      {screenState === 'playing' && (!isOnlineMatch || isMyOnlineTurn) && phase === 'branch_choice' && branchInfo && (
         <BranchChoiceModal
           player={players[currentPlayerIndex]}
           remainingSteps={branchInfo.remainingSteps}
@@ -1742,10 +2071,12 @@ export default function App() {
       )}
 
       {/* Shop Modal */}
-      {screenState === 'playing' && phase === 'shop' && (
+      {screenState === 'playing' && (!isOnlineMatch || isMyOnlineTurn) && phase === 'shop' && (
         <ShopModal
           player={players[currentPlayerIndex]}
           starSoldOut={shopStarBought}
+          isMandatoryStop={shopIsMandatory}
+          remainingSteps={shopRemainingSteps}
           onBuy={handleShopBuy}
           onBuyStar={handleShopBuyStar}
           onClose={handleShopClose}
@@ -1753,7 +2084,7 @@ export default function App() {
       )}
 
       {/* Festival Event Modal */}
-      {screenState === 'playing' && phase === 'tile_event' && pendingEvent && (
+      {screenState === 'playing' && (!isOnlineMatch || isMyOnlineTurn) && phase === 'tile_event' && pendingEvent && (
         <TileEventModal
           player={players[currentPlayerIndex]}
           outcome={pendingEvent}
@@ -1762,7 +2093,7 @@ export default function App() {
       )}
 
       {/* Head-to-Head Duel Setup Modal */}
-      {screenState === 'playing' && phase === 'duel_select' && (
+      {screenState === 'playing' && (!isOnlineMatch || isMyOnlineTurn) && phase === 'duel_select' && (
         <DuelSetupModal
           challenger={players[currentPlayerIndex]}
           players={players}
@@ -1794,6 +2125,8 @@ export default function App() {
         activeRoomId &&
         firebaseUser && (
           <OnlineMiniGameRunner
+            roomId={activeRoomId}
+            isOnlineHost={isOnlineHost}
             miniGameId={pendingMiniGame as MiniGameId}
             roundKey={pendingRoundKey}
             myPlayer={myOnlineSeat}

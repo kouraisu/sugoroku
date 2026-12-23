@@ -20,11 +20,12 @@ export function createSkyDome(courseId: BoardCourseId): THREE.Mesh {
     grad.addColorStop(0.66, '#BAE6FD');
     grad.addColorStop(1.0, '#0EA5E9');
   } else if (courseId === 'ocean') {
-    grad.addColorStop(0.0, '#0369A1');
-    grad.addColorStop(0.36, '#0EA5E9');
-    grad.addColorStop(0.56, '#CCFBF1');
-    grad.addColorStop(0.68, '#67E8F9');
-    grad.addColorStop(1.0, '#0284C7');
+    grad.addColorStop(0.0, '#042F49');
+    grad.addColorStop(0.28, '#0369A1');
+    grad.addColorStop(0.46, '#22D3EE');
+    grad.addColorStop(0.62, '#0E7490');
+    grad.addColorStop(0.82, '#0C4A6E');
+    grad.addColorStop(1.0, '#022C42');
   } else if (courseId === 'volcano') {
     grad.addColorStop(0.0, '#1C0D12');
     grad.addColorStop(0.32, '#581C1C');

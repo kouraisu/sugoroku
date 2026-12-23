@@ -12,13 +12,16 @@ import {
   chooseCpuShopAction,
   createBalloonPumpState,
   createInitialPlayers,
+  findBoardPath,
   generateLandmarkEvent,
   getBalloonFinalScores,
   getCpuMiniGameBand,
   applyCourseMinusLoss,
   applyCoursePlusGain,
+  applySpecialEventEffect,
   generateCourseEvent,
   getCourseDiceEffect,
+  getDynamicCourseDiceShift,
   getCourseOnsenCoinBonus,
   getCourseShieldCounterBonus,
   pickRandomDuelMiniGame,
@@ -371,16 +374,108 @@ test('all 6 courses have valid connected paths to goal and distinct gimmick mech
   assert.equal(getCourseDiceEffect('volcano', [6]).coinBonus, 12);
   assert.equal(getCourseDiceEffect('volcano', [3]).coinBonus, 0);
 
-  // Cloud: permanent +1 tailwind on every roll
-  assert.equal(getCourseDiceEffect('cloud', [3]).extraSteps, 1);
+  // Cloud: dynamic wind modifier cycles through -2, -1, 0, +1 by turnNumber
+  const cloudShifts = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((t) => getDynamicCourseDiceShift('cloud', t)?.delta));
+  assert.deepEqual([...cloudShifts].sort((a, b) => (a ?? 0) - (b ?? 0)), [-2, -1, 0, 1]);
+  assert.equal(getCourseDiceEffect('cloud', [3], 1).extraSteps, getDynamicCourseDiceShift('cloud', 1)?.delta);
 
-  // Snow: even sum +1 ice slide, onsen +10 bonus
-  assert.equal(getCourseDiceEffect('snow', [4]).extraSteps, 1);
-  assert.equal(getCourseDiceEffect('snow', [3]).extraSteps, 0);
+  // Snow: dynamic slide boost cycles through +1, +2, +3 by turnNumber, onsen +10 bonus
+  const snowShifts = new Set([1, 2, 3, 4, 5, 6].map((t) => getDynamicCourseDiceShift('snow', t)?.delta));
+  assert.deepEqual([...snowShifts].sort((a, b) => (a ?? 0) - (b ?? 0)), [1, 2, 3]);
+  assert.equal(getCourseDiceEffect('snow', [3], 2).extraSteps, getDynamicCourseDiceShift('snow', 2)?.delta);
   assert.equal(getCourseOnsenCoinBonus('snow'), 10);
 
   for (const id of ['ocean', 'volcano', 'cloud', 'snow'] as const) {
     const ev = generateCourseEvent(id, () => 0.2);
     assert.ok(ev.title.length > 0 && ev.description.length > 0);
+  }
+});
+
+test('all 6 stages have expanded happening tiles and underwater ocean special events work cleanly', () => {
+  for (const [id, course] of Object.entries(BOARD_COURSES)) {
+    const eventCount = course.tiles.filter((t) => t.type === 'event').length;
+    assert.ok(eventCount >= 3, `${id} should have at least 3 happening tiles, got ${eventCount}`);
+  }
+  assert.ok(BOARD_COURSES.ocean.tiles.filter((t) => t.type === 'event').length >= 8);
+
+  const base = createInitialPlayers([
+    { name: 'P1', characterId: 'kitsune', isCpu: false },
+    { name: 'P2', characterId: 'tanuki', isCpu: true },
+    { name: 'P3', characterId: 'kappa', isCpu: true },
+    { name: 'P4', characterId: 'maneki', isCpu: true },
+  ]);
+  base[0].tileId = 30; // 1st
+  base[1].tileId = 20; // 2nd
+  base[2].tileId = 10; // 3rd
+  base[3].tileId = 2;  // 4th (last)
+
+  const inked = applySpecialEventEffect(base, 1, 'ink_blind');
+  assert.equal(inked.players[1].inkBlinded, true);
+
+  const rescued = applySpecialEventEffect(base, 0, 'oarfish_rescue');
+  assert.equal(rescued.players[3].tileId, 20, 'last place moves up to 2nd place tile');
+
+  const swapped = applySpecialEventEffect(base, 0, 'whirlpool_swap', () => 0.0);
+  assert.equal(swapped.players[0].tileId, 20);
+  assert.equal(swapped.players[1].tileId, 30);
+
+  const rained = applySpecialEventEffect(base, 0, 'crab_coin_rain');
+  assert.ok(rained.players.every((p, i) => p.coins === base[i].coins + 10));
+});
+
+test('findBoardPath expands multi-tile moves step-by-step and falls back for warps/loops', () => {
+  const std = BOARD_COURSES.standard;
+  assert.deepEqual(findBoardPath(std, 4, 4), []);
+  // Linear forward jump
+  assert.deepEqual(findBoardPath(std, 1, 4), [2, 3, 4]);
+  // Across the branch fork (tile 5 -> [6, 47])
+  const branchPath = findBoardPath(std, 4, 48);
+  assert.equal(branchPath[0], 5);
+  assert.equal(branchPath[1], 47);
+  assert.equal(branchPath[branchPath.length - 1], 48);
+  // Intentional goal loop back to start falls back to direct jump
+  assert.deepEqual(findBoardPath(std, std.goalTileId, 0), [0]);
+  // Exceeding maxSteps falls back to direct jump
+  assert.deepEqual(findBoardPath(std, 0, 25, 10), [25]);
+});
+
+test('every stage has exactly one mandatory passing-stop shop on the main route and pauses mid-roll', () => {
+  for (const [id, course] of Object.entries(BOARD_COURSES)) {
+    const mandatoryShops = course.tiles.filter((t) => t.type === 'shop' && t.mandatoryStop);
+    assert.equal(mandatoryShops.length, 1, `${id} should have exactly 1 mandatoryStop shop`);
+
+    const shopTile = mandatoryShops[0];
+    // Verify it is a dominator: removing it disconnects start from goal
+    const seen = new Set<number>([0]);
+    const queue = [0];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (cur === shopTile.id) continue;
+      const tile = course.tiles.find((t) => t.id === cur);
+      if (!tile) continue;
+      for (const nextId of tile.nextIds) {
+        if (nextId === shopTile.id || seen.has(nextId)) continue;
+        seen.add(nextId);
+        queue.push(nextId);
+      }
+    }
+    assert.equal(
+      seen.has(course.goalTileId),
+      false,
+      `${id} mandatoryStop shop tile ${shopTile.id} must lie on every path to goal`,
+    );
+
+    // Passing through with leftover steps must pause at the mandatory shop and preserve remainingSteps
+    const prev = course.tiles.find((t) => t.nextIds.length === 1 && t.nextIds[0] === shopTile.id);
+    assert.ok(prev, `${id} should have a predecessor tile leading directly to mandatory shop`);
+    const plan = planBoardSteps(course, prev!.id, 4);
+    assert.equal(plan.landedTileId, shopTile.id);
+    assert.equal(plan.awaitingMandatoryShop, true);
+    assert.equal(plan.remainingSteps, 3);
+
+    // Starting on the shop tile to resume remainingSteps must NOT re-trigger it
+    const resumed = planBoardSteps(course, shopTile.id, plan.remainingSteps);
+    assert.equal(resumed.awaitingMandatoryShop, false);
+    assert.notEqual(resumed.landedTileId, shopTile.id);
   }
 });

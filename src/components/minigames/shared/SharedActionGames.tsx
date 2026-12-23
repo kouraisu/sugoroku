@@ -20,6 +20,13 @@ import {
   createCameraShake,
   createRingPool,
 } from './sharedSceneFx';
+import {
+  createSeededRng,
+  getSeatUid,
+  hasRealOnlinePlayer,
+  isRemoteHumanSeat,
+  useLiveSync,
+} from './LiveSyncContext';
 import { getCpuSkillFactor, getParticipantAccent, SharedMiniGameProps } from './sharedTypes';
 
 /* =========================================================
@@ -32,7 +39,10 @@ const TOROKKO_LANE_LABELS = ['左ルート', '中央ルート', '右ルート'] 
 const TOROKKO_MAX_FORKS = 6;
 const TOROKKO_FORK_START_Z = -22;
 
-function buildSharedFork(round: number): [TrackOutcome, TrackOutcome, TrackOutcome] {
+function buildSharedFork(
+  round: number,
+  rng: () => number = Math.random,
+): [TrackOutcome, TrackOutcome, TrackOutcome] {
   const arr: TrackOutcome[] =
     round === 1
       ? ['safe', 'safe', 'trap']
@@ -42,7 +52,7 @@ function buildSharedFork(round: number): [TrackOutcome, TrackOutcome, TrackOutco
           ? ['gold', 'safe', 'trap']
           : ['gold', 'trap', 'trap'];
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return [arr[0], arr[1], arr[2]];
@@ -56,6 +66,7 @@ export const SharedTorokkoLuckGame: React.FC<SharedMiniGameProps> = ({
 }) => {
   const sfx = useMiniGameSfx();
   const { isMobileMode } = useControlMode();
+  const liveSync = useLiveSync();
   const [forkNum, setForkNum] = useState(1);
   const [selectedLane, setSelectedLane] = useState(1);
   const [scores, setScores] = useState<Record<number, number>>(() =>
@@ -85,6 +96,16 @@ export const SharedTorokkoLuckGame: React.FC<SharedMiniGameProps> = ({
     lanesRef.current[humanPlayerId] = lane;
     setSelectedLane(lane);
     sfx.playClick();
+    if (liveSync.isOnlineLive) {
+      liveSync.publishState({
+        score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+        x: lane,
+        z: forkNum,
+        flag: 1,
+        action: 'safe',
+        immediate: true,
+      });
+    }
   };
 
   useEffect(() => {
@@ -321,21 +342,24 @@ export const SharedTorokkoLuckGame: React.FC<SharedMiniGameProps> = ({
             return { id: p.id, name: p.name, group, baseZ, x: 0, spinOut: 0, beam };
           });
 
+          const forkRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 401) : Math.random;
+          const cpuRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 402) : Math.random;
           let forkZ = TOROKKO_FORK_START_Z;
           let curFork = 1;
-          let outcomes = buildSharedFork(1);
+          let outcomes = buildSharedFork(1, forkRng);
           const pickCpuLanes = () => {
             const skill = getCpuSkillFactor(cpuDifficulty);
             participants.forEach((p) => {
-              if (p.id === humanPlayerId || !aliveRef.current[p.id]) return;
+              // NEVER overwrite local human OR remote online friends with CPU AI!
+              if (p.id === humanPlayerId || hasRealOnlinePlayer(liveSync, p.id) || !aliveRef.current[p.id]) return;
               const safeIndices = [0, 1, 2].filter((l) => outcomes[l] !== 'trap');
               const goldIdx = [0, 1, 2].find((l) => outcomes[l] === 'gold');
-              if (goldIdx !== undefined && Math.random() < 0.25 * skill) {
+              if (goldIdx !== undefined && cpuRng() < 0.25 * skill) {
                 lanesRef.current[p.id] = goldIdx;
-              } else if (safeIndices.length > 0 && Math.random() < 0.56 * skill) {
-                lanesRef.current[p.id] = safeIndices[Math.floor(Math.random() * safeIndices.length)];
+              } else if (safeIndices.length > 0 && cpuRng() < 0.56 * skill) {
+                lanesRef.current[p.id] = safeIndices[Math.floor(cpuRng() * safeIndices.length)];
               } else {
-                lanesRef.current[p.id] = Math.floor(Math.random() * 3);
+                lanesRef.current[p.id] = Math.floor(cpuRng() * 3);
               }
             });
           };
@@ -391,6 +415,17 @@ export const SharedTorokkoLuckGame: React.FC<SharedMiniGameProps> = ({
 
               forkZ += speed * dt;
               forkGroup.position.z = forkZ;
+
+              // Mirror real remote human lane selections live!
+              if (liveSync.isOnlineLive) {
+                participants.forEach((p) => {
+                  if (!isRemoteHumanSeat(liveSync, p.id)) return;
+                  const uid = getSeatUid(liveSync, p.id);
+                  const rs = liveSync.remoteStatesRef.current[uid];
+                  if (!rs) return;
+                  lanesRef.current[p.id] = Math.max(0, Math.min(2, Math.round(rs.x)));
+                });
+              }
 
               cartRigs.forEach((rig, idx) => {
                 const alive = aliveRef.current[rig.id];
@@ -464,6 +499,17 @@ export const SharedTorokkoLuckGame: React.FC<SharedMiniGameProps> = ({
                 setScores(nextScores);
                 setStatuses(nextStatuses);
 
+                if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: lanesRef.current[humanPlayerId] ?? 1,
+                    z: curFork,
+                    flag: aliveRef.current[humanPlayerId] ? 1 : 2,
+                    action: aliveRef.current[humanPlayerId] ? (anyHumanGold ? 'gold' : 'safe') : 'out',
+                    immediate: true,
+                  });
+                }
+
                 if (anyHumanHurt) {
                   sfx.playFail();
                   setStatusMsg('落石直撃！！脱落… 残りのトロッコを観戦中！');
@@ -493,7 +539,7 @@ export const SharedTorokkoLuckGame: React.FC<SharedMiniGameProps> = ({
                 curFork += 1;
                 setForkNum(curFork);
                 forkZ = TOROKKO_FORK_START_Z;
-                outcomes = buildSharedFork(curFork);
+                outcomes = buildSharedFork(curFork, forkRng);
                 pickCpuLanes();
               }
             },
@@ -546,6 +592,7 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
 }) => {
   const sfx = useMiniGameSfx();
   const { isMobileMode } = useControlMode();
+  const liveSync = useLiveSync();
   const [timeLeft, setTimeLeft] = useState(SHARED_WHACK_DURATION);
   const [scores, setScores] = useState<Record<number, number>>(() =>
     Object.fromEntries(participants.map((p) => [p.id, 0])),
@@ -796,9 +843,13 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
           const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
           const hitPt = new THREE.Vector3();
           const skill = getCpuSkillFactor(cpuDifficulty);
+          const moleRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 502) : Math.random;
+          const aiRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 503) : Math.random;
+          const remoteSeqSeen: Record<string, number> = {};
           let elapsedSec = 0;
           let spawnTimer = 0.35;
           let lastUiSec = SHARED_WHACK_DURATION;
+          let lastPublish = 0;
 
           const tryWhackNearest = (runner: (typeof runners)[number], isHuman: boolean) => {
             runner.swingAnim = 1.0;
@@ -884,8 +935,8 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
               if (spawnTimer <= 0) {
                 const hidden = slots.filter((s) => !s.up);
                 if (hidden.length > 0) {
-                  const chosen = hidden[Math.floor(Math.random() * hidden.length)];
-                  const r = Math.random();
+                  const chosen = hidden[Math.floor(moleRng() * hidden.length)];
+                  const r = moleRng();
                   chosen.kind = r < 0.22 ? 'gold' : r < 0.44 ? 'bomb' : 'tanuki';
                   chosen.up = true;
                   chosen.timer = chosen.kind === 'gold' ? 1.6 : 2.15;
@@ -920,8 +971,10 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
                 s.moleGroup.position.y = -0.95 + s.height * 1.1;
               });
 
+              let localSwungNow = false;
               runners.forEach((r) => {
                 const isHuman = r.id === humanPlayerId;
+                const isRemote = isRemoteHumanSeat(liveSync, r.id);
                 if (isHuman) {
                   let ix = 0;
                   let iz = 0;
@@ -949,6 +1002,7 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
                   }
                   if (swingReqRef.current) {
                     swingReqRef.current = false;
+                    localSwungNow = true;
                     tryWhackNearest(r, true);
                   }
 
@@ -964,26 +1018,57 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
                   targetHalo.position.set(near.x, 0.05, near.z);
                   targetHalo.visible = nearD < 1.9;
                   targetHalo.scale.setScalar(0.95 + Math.sin(elapsed * 8) * 0.06);
+                } else if (isRemote) {
+                  // Mirror real remote friend movement & hammer swings — NEVER run CPU AI!
+                  const uid = getSeatUid(liveSync, r.id);
+                  const rs = liveSync.remoteStatesRef.current[uid];
+                  if (rs) {
+                    const prevX = r.x;
+                    const prevZ = r.z;
+                    r.x = THREE.MathUtils.lerp(r.x, THREE.MathUtils.clamp(rs.x, -3.55, 3.55), 1 - Math.exp(-12 * dt));
+                    r.z = THREE.MathUtils.lerp(r.z, THREE.MathUtils.clamp(rs.z, -2.95, 3.0), 1 - Math.exp(-12 * dt));
+                    const mvx = r.x - prevX;
+                    const mvz = r.z - prevZ;
+                    if (Math.hypot(mvx, mvz) > 0.005) {
+                      r.malletPivot.parent!.rotation.y = Math.atan2(mvx, mvz);
+                    }
+                    if (scoresRef.current[r.id] !== rs.score) {
+                      scoresRef.current[r.id] = Math.max(0, Math.min(2000, rs.score));
+                      setScores({ ...scoresRef.current });
+                    }
+                    if (rs.flag === 2 && rs.seq !== (remoteSeqSeen[uid] ?? 0)) {
+                      remoteSeqSeen[uid] = rs.seq;
+                      r.swingAnim = 1.0;
+                      rings.emit(new THREE.Vector3(r.x, 0, r.z), 0xfef08a, 1.8, 0.07);
+                      for (const s of slots) {
+                        if (s.up && s.height > 0.25 && Math.hypot(s.x - r.x, s.z - r.z) < 1.9) {
+                          s.up = false;
+                          s.height = 0;
+                          bursts.emit(new THREE.Vector3(s.x, 0.5, s.z), s.kind === 'bomb' ? 0xef4444 : 0xfacc15, 14, 4.4);
+                          break;
+                        }
+                      }
+                    }
+                  }
                 } else {
                   r.aiCooldown -= dt;
                   const rIdx = runners.indexOf(r);
                   const speedVar = 0.88 + ((rIdx * 17) % 10) * 0.028;
                   const claimed = new Set(
-                    runners.filter((other) => other.id !== r.id && other.id !== humanPlayerId && other.targetIdx >= 0).map((o) => o.targetIdx),
+                    runners.filter((other) => other.id !== r.id && other.id !== humanPlayerId && !isRemoteHumanSeat(liveSync, other.id) && other.targetIdx >= 0).map((o) => o.targetIdx),
                   );
                   const activeMoles = slots.filter(
-                    (s) => s.up && s.height > 0.25 && (s.kind !== 'bomb' || Math.random() < 0.06),
+                    (s) => s.up && s.height > 0.25 && (s.kind !== 'bomb' || aiRng() < 0.06),
                   );
                   if (activeMoles.length > 0) {
                     let chosen = slots[r.targetIdx];
-                    if (!chosen || !chosen.up || (chosen.kind === 'bomb' && Math.random() < 0.9)) {
-                      // Prefer nearest unclaimed hole (gold weighted higher) so CPUs spread across the board!
+                    if (!chosen || !chosen.up || (chosen.kind === 'bomb' && aiRng() < 0.9)) {
                       let bestScore = -Infinity;
                       for (const m of activeMoles) {
                         const d = Math.hypot(m.x - r.x, m.z - r.z);
                         const claimPenalty = claimed.has(m.idx) ? 4.5 : 0;
                         const goldBonus = m.kind === 'gold' ? 2.4 : 0;
-                        const sc = goldBonus - d - claimPenalty + Math.random() * 0.8;
+                        const sc = goldBonus - d - claimPenalty + aiRng() * 0.8;
                         if (sc > bestScore) {
                           bestScore = sc;
                           chosen = m;
@@ -1002,7 +1087,7 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
                     } else if (r.aiCooldown <= 0) {
                       tryWhackNearest(r, false);
                       r.targetIdx = -1;
-                      r.aiCooldown = Math.max(0.32, 0.72 / skill) + Math.random() * 0.28;
+                      r.aiCooldown = Math.max(0.32, 0.72 / skill) + aiRng() * 0.28;
                     }
                   }
                   // Pairwise separation force so AI runners never stand on top of each other
@@ -1028,8 +1113,34 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
                 }
               });
 
+              if (liveSync.isOnlineLive && humanPlayerId !== null && (localSwungNow || elapsedSec - lastPublish >= 0.26)) {
+                lastPublish = elapsedSec;
+                const me = runners.find((r) => r.id === humanPlayerId);
+                if (me) {
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: me.x,
+                    z: me.z,
+                    flag: localSwungNow ? 2 : 1,
+                    action: localSwungNow ? 'hit' : 'move',
+                    immediate: localSwungNow,
+                  });
+                }
+              }
+
               if (rem <= 0) {
                 finishedRef.current = true;
+                if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                  const me = runners.find((r) => r.id === humanPlayerId);
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: me?.x ?? 0,
+                    z: me?.z ?? 0,
+                    flag: 3,
+                    action: 'goal',
+                    immediate: true,
+                  });
+                }
                 sfx.playSuccess();
                 finishRef.current(scoresRef.current);
               }
@@ -1090,6 +1201,7 @@ export const SharedRopeJumpGame: React.FC<SharedMiniGameProps> = ({
 }) => {
   const sfx = useMiniGameSfx();
   const { isMobileMode } = useControlMode();
+  const liveSync = useLiveSync();
   const [scores, setScores] = useState<Record<number, number>>(() =>
     Object.fromEntries(participants.map((p) => [p.id, 0])),
   );
@@ -1225,15 +1337,17 @@ export const SharedRopeJumpGame: React.FC<SharedMiniGameProps> = ({
           });
 
           const skill = getCpuSkillFactor(cpuDifficulty);
+          const aiRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 603) : Math.random;
+          const remoteSeqSeen: Record<string, number> = {};
           let angle = -Math.PI * 0.6;
           let prevBottomPass = 0;
           let cycles = 0;
           const rollCpuJump = () => {
             jumpers.forEach((j) => {
-              if (j.id === humanPlayerId || j.tripped) return;
+              if (j.id === humanPlayerId || hasRealOnlinePlayer(liveSync, j.id) || j.tripped) return;
               const failChance = Math.min(0.45, (0.04 + cycles * 0.015) / skill);
-              j.aiWillJump = Math.random() > failChance;
-              j.aiOffset = (Math.random() - 0.5) * 0.16;
+              j.aiWillJump = aiRng() > failChance;
+              j.aiOffset = (aiRng() - 0.5) * 0.16;
             });
           };
           rollCpuJump();
@@ -1268,6 +1382,27 @@ export const SharedRopeJumpGame: React.FC<SharedMiniGameProps> = ({
               }
 
               jumpers.forEach((j) => {
+                const isRemote = isRemoteHumanSeat(liveSync, j.id);
+                if (isRemote) {
+                  const uid = getSeatUid(liveSync, j.id);
+                  const rs = liveSync.remoteStatesRef.current[uid];
+                  if (rs) {
+                    if (rs.flag === 2 && !j.tripped) {
+                      j.tripped = true;
+                      aliveRef.current[j.id] = false;
+                      bursts.emit(new THREE.Vector3(j.x, 0.6, 0), 0xef4444, 16, 4.8);
+                      setStatuses((prev) => ({ ...prev, [j.id]: 'out' }));
+                    } else if (rs.flag === 1 && rs.seq !== (remoteSeqSeen[uid] ?? 0)) {
+                      remoteSeqSeen[uid] = rs.seq;
+                      if (j.y <= 0.12) {
+                        j.vy = 6.35;
+                        rings.emit(new THREE.Vector3(j.x, 0, 0), 0xfef08a, 1.5, 0.05);
+                      }
+                    }
+                    scoresRef.current[j.id] = Math.max(scoresRef.current[j.id] ?? 0, Math.min(2000, rs.score));
+                  }
+                }
+
                 if (j.tripped) {
                   j.pawn.rotation.x = THREE.MathUtils.lerp(j.pawn.rotation.x, -1.25, 1 - Math.exp(-8 * dt));
                   j.pawn.position.y = THREE.MathUtils.lerp(j.pawn.position.y, 0.06, 1 - Math.exp(-10 * dt));
@@ -1279,8 +1414,18 @@ export const SharedRopeJumpGame: React.FC<SharedMiniGameProps> = ({
                     j.vy = 6.35;
                     rings.emit(new THREE.Vector3(j.x, 0, 0), 0xfef08a, 1.5, 0.05);
                     sfx.playClick();
+                    if (liveSync.isOnlineLive) {
+                      liveSync.publishState({
+                        score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                        x: j.y,
+                        z: cycles,
+                        flag: 1,
+                        action: 'jump',
+                        immediate: true,
+                      });
+                    }
                   }
-                } else if (j.id !== humanPlayerId && j.aiWillJump && j.y <= 0.05) {
+                } else if (!isRemote && j.id !== humanPlayerId && j.aiWillJump && j.y <= 0.05) {
                   const phaseNorm = (((angle + Math.PI / 2) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
                   if (phaseNorm > Math.PI * 1.62 + j.aiOffset && phaseNorm < Math.PI * 1.92) {
                     j.vy = 6.2;
@@ -1310,8 +1455,15 @@ export const SharedRopeJumpGame: React.FC<SharedMiniGameProps> = ({
                   let humanHit = false;
 
                   jumpers.forEach((j) => {
+                    const isRemote = isRemoteHumanSeat(liveSync, j.id);
                     if (j.tripped) {
                       nextStatuses[j.id] = 'out';
+                      return;
+                    }
+                    // Do NOT locally false-trip remote friends due to network latency; trust their own flag === 2
+                    if (isRemote) {
+                      nextStatuses[j.id] = 'playing';
+                      aliveCount += 1;
                       return;
                     }
                     if (j.y < 0.24) {
@@ -1334,6 +1486,17 @@ export const SharedRopeJumpGame: React.FC<SharedMiniGameProps> = ({
                   scoresRef.current = nextScores;
                   setScores(nextScores);
                   setStatuses(nextStatuses);
+
+                  if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                    liveSync.publishState({
+                      score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                      x: jumpers.find((j) => j.id === humanPlayerId)?.y ?? 0,
+                      z: cycles,
+                      flag: aliveRef.current[humanPlayerId] ? 0 : 2,
+                      action: aliveRef.current[humanPlayerId] ? 'safe' : 'out',
+                      immediate: humanHit,
+                    });
+                  }
 
                   if (humanHit) {
                     sfx.playFail();
@@ -1683,6 +1846,7 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
 }) => {
   const sfx = useMiniGameSfx();
   const { isMobileMode } = useControlMode();
+  const liveSync = useLiveSync();
   const [timeElapsed, setTimeElapsed] = useState(0);
   const [scores, setScores] = useState<Record<number, number>>(() =>
     Object.fromEntries(participants.map((p) => [p.id, 0])),
@@ -1814,13 +1978,14 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
               roughness: 0.2,
             }),
           );
+          const ballRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 704) : Math.random;
           const balls: { x: number; z: number; vx: number; vz: number; mesh: THREE.Mesh }[] = [];
           const spawnBall = () => {
-            const ang = Math.random() * Math.PI * 2;
+            const ang = ballRng() * Math.PI * 2;
             const bx = Math.cos(ang) * (SHARED_DODGE_RADIUS - 0.5);
             const bz = Math.sin(ang) * (SHARED_DODGE_RADIUS - 0.5);
-            const spd = 2.7 + Math.random() * 1.45;
-            const dir = ang + Math.PI + (Math.random() - 0.5) * 0.9;
+            const spd = 2.7 + ballRng() * 1.45;
+            const dir = ang + Math.PI + (ballRng() - 0.5) * 0.9;
             const mesh = new THREE.Mesh(ballGeo, ballMat);
             mesh.position.set(bx, 0.36, bz);
             scene.add(mesh);
@@ -1837,6 +2002,7 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
           let gameTime = 0;
           let ballTimer = 2.1;
           let lastUi = 0;
+          let lastPublish = 0;
 
           return {
             onPointerMove: (ndcX, ndcY, cam) => {
@@ -1860,6 +2026,27 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
               }
 
               runners.forEach((r) => {
+                const isRemote = isRemoteHumanSeat(liveSync, r.id);
+                if (isRemote) {
+                  const uid = getSeatUid(liveSync, r.id);
+                  const rs = liveSync.remoteStatesRef.current[uid];
+                  if (rs) {
+                    if (rs.flag === 2 && r.alive) {
+                      r.alive = false;
+                      bursts.emit(new THREE.Vector3(r.x, 0.6, r.z), 0xef4444, 22, 5.2);
+                      rings.emit(new THREE.Vector3(r.x, 0, r.z), 0xef4444, 3.0, 0.06);
+                    }
+                    r.x = THREE.MathUtils.lerp(r.x, rs.x, 1 - Math.exp(-12 * dt));
+                    r.z = THREE.MathUtils.lerp(r.z, rs.z, 1 - Math.exp(-12 * dt));
+                    scoresRef.current[r.id] = Math.max(scoresRef.current[r.id] ?? 0, Math.min(2000, rs.score));
+                  }
+                  if (!r.alive) {
+                    r.pawn.rotation.x = THREE.MathUtils.lerp(r.pawn.rotation.x, -1.2, 1 - Math.exp(-8 * dt));
+                  }
+                  r.pawn.position.set(r.x, 0, r.z);
+                  return;
+                }
+
                 if (!r.alive) {
                   r.pawn.rotation.x = THREE.MathUtils.lerp(r.pawn.rotation.x, -1.2, 1 - Math.exp(-8 * dt));
                   return;
@@ -1886,7 +2073,6 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
                   }
                 } else {
                   const rIdx = runners.indexOf(r);
-                  // Unique orbit anchor & phase per AI so they naturally roam distinct zones
                   const orbitAng = gameTime * (0.45 + (rIdx % 3) * 0.14) + rIdx * ((Math.PI * 2) / Math.max(1, runners.length));
                   const homeX = Math.cos(orbitAng) * (1.45 + (rIdx % 2) * 0.75);
                   const homeZ = Math.sin(orbitAng) * (1.45 + (rIdx % 2) * 0.75);
@@ -1902,7 +2088,6 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
                       fz += (dz / (d * d)) * dodgeGain;
                     }
                   });
-                  // Pairwise separation force so AI runners never converge/stack
                   runners.forEach((other) => {
                     if (other.id === r.id || !other.alive) return;
                     const sx = r.x - other.x;
@@ -1930,6 +2115,7 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
                 scoresRef.current[r.id] = Math.round(gameTime * 10);
               });
 
+              let humanDiedNow = false;
               balls.forEach((b) => {
                 b.x += b.vx * dt;
                 b.z += b.vz * dt;
@@ -1947,16 +2133,35 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
                 b.mesh.position.set(b.x, 0.36 + Math.abs(Math.sin(gameTime * 10 + b.vx)) * 0.14, b.z);
 
                 runners.forEach((r) => {
-                  if (!r.alive) return;
+                  // Remote friend hit detection is authoritative on their own screen (flag === 2)
+                  if (!r.alive || isRemoteHumanSeat(liveSync, r.id)) return;
                   if (Math.hypot(b.x - r.x, b.z - r.z) < 0.7) {
                     r.alive = false;
                     bursts.emit(new THREE.Vector3(r.x, 0.6, r.z), 0xef4444, 22, 5.2);
                     rings.emit(new THREE.Vector3(r.x, 0, r.z), 0xef4444, 3.0, 0.06);
                     shake.add(r.id === humanPlayerId ? 0.95 : 0.38);
-                    if (r.id === humanPlayerId) sfx.playFail();
+                    if (r.id === humanPlayerId) {
+                      humanDiedNow = true;
+                      sfx.playFail();
+                    }
                   }
                 });
               });
+
+              if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                const me = runners.find((r) => r.id === humanPlayerId);
+                if (me && (humanDiedNow || (me.alive && gameTime - lastPublish >= 0.26))) {
+                  lastPublish = gameTime;
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: me.x,
+                    z: me.z,
+                    flag: me.alive ? 1 : 2,
+                    action: me.alive ? 'move' : 'out',
+                    immediate: humanDiedNow,
+                  });
+                }
+              }
 
               if (gameTime - lastUi >= 0.1) {
                 lastUi = gameTime;
@@ -1971,6 +2176,17 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
               if (aliveCount === 0 || gameTime >= SHARED_DODGE_MAX) {
                 finishedRef.current = true;
                 if (aliveCount > 0) sfx.playSuccess();
+                if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                  const me = runners.find((r) => r.id === humanPlayerId);
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: me?.x ?? 0,
+                    z: me?.z ?? 0,
+                    flag: me?.alive ? 3 : 2,
+                    action: me?.alive ? 'goal' : 'out',
+                    immediate: true,
+                  });
+                }
                 setScores({ ...scoresRef.current });
                 setStatuses(
                   Object.fromEntries(runners.map((r) => [r.id, r.alive ? 'done' : 'out'])),

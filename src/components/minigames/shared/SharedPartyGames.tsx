@@ -19,6 +19,13 @@ import {
   createCameraShake,
   createRingPool,
 } from './sharedSceneFx';
+import {
+  createSeededRng,
+  getSeatUid,
+  hasRealOnlinePlayer,
+  isRemoteHumanSeat,
+  useLiveSync,
+} from './LiveSyncContext';
 import { SharedScoreStrip } from './SharedScoreStrip';
 import { getCpuSkillFactor, getParticipantAccent, SharedMiniGameProps } from './sharedTypes';
 
@@ -35,6 +42,7 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
 }) => {
   const sfx = useMiniGameSfx();
   const { isMobileMode } = useControlMode();
+  const liveSync = useLiveSync();
   const [timeLeft, setTimeLeft] = useState(SHARED_MOCHI_TIME);
   const [bombActive, setBombActive] = useState(false);
   const [scores, setScores] = useState<Record<number, number>>(() =>
@@ -44,6 +52,7 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
   const scoresRef = useRef<Record<number, number>>(
     Object.fromEntries(participants.map((p) => [p.id, 0])),
   );
+  const myHitsRef = useRef(0);
   const bombRef = useRef(false);
   const animsRef = useRef<Record<number, number>>(
     Object.fromEntries(participants.map((p) => [p.id, 0])),
@@ -56,7 +65,9 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
   const strikeHuman = () => {
     if (humanPlayerId === null || finishedRef.current) return;
     animsRef.current[humanPlayerId] = 1.0;
-    if (bombRef.current) {
+    myHitsRef.current += 1;
+    const hitBomb = bombRef.current;
+    if (hitBomb) {
       scoresRef.current[humanPlayerId] = Math.max(0, (scoresRef.current[humanPlayerId] ?? 0) - 18);
       fxQueueRef.current.push({ id: humanPlayerId, bomb: true });
       sfx.playMinus();
@@ -66,6 +77,16 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
       sfx.playClick();
     }
     setScores({ ...scoresRef.current });
+    if (liveSync.isOnlineLive) {
+      liveSync.publishState({
+        score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+        x: 0,
+        z: Math.min(200, myHitsRef.current),
+        flag: hitBomb ? 2 : 1,
+        action: hitBomb ? 'bomb' : 'hit',
+        immediate: hitBomb,
+      });
+    }
   };
 
   useEffect(() => {
@@ -237,6 +258,9 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
           });
 
           const skill = getCpuSkillFactor(cpuDifficulty);
+          const bombRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 805) : Math.random;
+          const aiRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 806) : Math.random;
+          const remoteSeqSeen: Record<string, number> = {};
           let elapsed = 0;
           let bombTimer = 2.6;
           let lastUi = SHARED_MOCHI_TIME;
@@ -256,7 +280,7 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
               if (bombTimer <= 0) {
                 bombRef.current = !bombRef.current;
                 setBombActive(bombRef.current);
-                bombTimer = bombRef.current ? 1.15 : 2.5 + Math.random() * 1.1;
+                bombTimer = bombRef.current ? 1.15 : 2.5 + bombRng() * 1.1;
                 rigs.forEach((r) => {
                   r.mochiMat.color.setHex(bombRef.current ? 0x1e293b : 0xffffff);
                   r.mochiMat.emissive.setHex(bombRef.current ? 0x991b1b : 0x000000);
@@ -314,10 +338,29 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
                 if (r.fuse.visible) {
                   r.fuse.scale.setScalar(0.8 + Math.sin(elapsed * 24) * 0.35);
                 }
-                if (r.id !== humanPlayerId) {
+                const isRemote = isRemoteHumanSeat(liveSync, r.id);
+                if (isRemote) {
+                  // Mirror real remote friend strikes — NEVER run CPU AI!
+                  const uid = getSeatUid(liveSync, r.id);
+                  const rs = liveSync.remoteStatesRef.current[uid];
+                  if (rs && rs.seq !== (remoteSeqSeen[uid] ?? 0)) {
+                    remoteSeqSeen[uid] = rs.seq;
+                    animsRef.current[r.id] = 1.0;
+                    scoresRef.current[r.id] = Math.max(0, Math.min(2000, rs.score));
+                    const pos = new THREE.Vector3(r.x, 1.0, 0.15);
+                    if (rs.flag === 2) {
+                      bursts.emit(pos, 0xef4444, 12, 4.4);
+                      rings.emit(pos, 0xef4444, 2.4, 0.05);
+                    } else {
+                      bursts.emit(pos, 0xffffff, 6, 3.0);
+                      rings.emit(pos, r.accentHex, 1.5, 0.05);
+                    }
+                    setScores({ ...scoresRef.current });
+                  }
+                } else if (r.id !== humanPlayerId) {
                   r.aiTimer -= dt;
                   if (r.aiTimer <= 0) {
-                    const hitDuringBomb = bombRef.current && Math.random() < 0.11 / skill;
+                    const hitDuringBomb = bombRef.current && aiRng() < 0.11 / skill;
                     if (!bombRef.current || hitDuringBomb) {
                       animsRef.current[r.id] = 1.0;
                       const delta = bombRef.current ? -18 : 6;
@@ -332,7 +375,7 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
                       }
                       setScores({ ...scoresRef.current });
                     }
-                    r.aiTimer = Math.max(0.14, 0.26 / skill) + Math.random() * 0.14;
+                    r.aiTimer = Math.max(0.14, 0.26 / skill) + aiRng() * 0.14;
                   }
                 }
                 const a = animsRef.current[r.id] ?? 0;
@@ -354,6 +397,16 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
 
               if (rem <= 0) {
                 finishedRef.current = true;
+                if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: 0,
+                    z: Math.min(200, myHitsRef.current),
+                    flag: 3,
+                    action: 'goal',
+                    immediate: true,
+                  });
+                }
                 sfx.playSuccess();
                 finishRef.current(scoresRef.current);
               }
@@ -398,6 +451,7 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
 }) => {
   const sfx = useMiniGameSfx();
   const { isMobileMode } = useControlMode();
+  const liveSync = useLiveSync();
   const [timeLeft, setTimeLeft] = useState(SHARED_TAIKO_TIME);
   const [judge, setJudge] = useState('全員同じ譜面！ドン(赤)とカッ(青)を叩き抜け！');
   const [scores, setScores] = useState<Record<number, number>>(() =>
@@ -407,6 +461,7 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
   const scoresRef = useRef<Record<number, number>>(
     Object.fromEntries(participants.map((p) => [p.id, 0])),
   );
+  const myHitsRef = useRef(0);
   const hitReqRef = useRef<'don' | 'ka' | null>(null);
   const flashRef = useRef<Record<number, number>>(
     Object.fromEntries(participants.map((p) => [p.id, 0])),
@@ -577,6 +632,9 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
           const notes: { kind: 'don' | 'ka'; x: number; mesh: THREE.Mesh; hitBy: Set<number> }[] = [];
 
           const skill = getCpuSkillFactor(cpuDifficulty);
+          const noteRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 906) : Math.random;
+          const aiRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 907) : Math.random;
+          const remoteSeqSeen: Record<string, number> = {};
           let elapsed = 0;
           let spawnTimer = 0.4;
           let lastUi = SHARED_TAIKO_TIME;
@@ -591,7 +649,6 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
                 setTimeLeft(rem);
               }
 
-              // Pulse hit-zone ring on beat
               hitZone.scale.setScalar(1 + Math.sin(elapsed * 8) * 0.06);
 
               lanterns.forEach((l, i) => {
@@ -600,12 +657,34 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
 
               spawnTimer -= dt;
               if (spawnTimer <= 0 && rem > 1.2) {
-                const kind: 'don' | 'ka' = Math.random() < 0.52 ? 'don' : 'ka';
+                const kind: 'don' | 'ka' = noteRng() < 0.52 ? 'don' : 'ka';
                 const mesh = new THREE.Mesh(noteGeo, kind === 'don' ? donMat : kaMat);
                 mesh.position.set(5.2, 2.95, -0.35);
                 scene.add(mesh);
                 notes.push({ kind, x: 5.2, mesh, hitBy: new Set() });
                 spawnTimer = Math.max(0.42, 0.72 - elapsed * 0.018);
+              }
+
+              // Mirror real remote friend drum hits — NEVER run CPU AI for remote friends!
+              if (liveSync.isOnlineLive) {
+                drummers.forEach((d) => {
+                  if (!isRemoteHumanSeat(liveSync, d.id)) return;
+                  const uid = getSeatUid(liveSync, d.id);
+                  const rs = liveSync.remoteStatesRef.current[uid];
+                  if (rs && rs.seq !== (remoteSeqSeen[uid] ?? 0)) {
+                    remoteSeqSeen[uid] = rs.seq;
+                    scoresRef.current[d.id] = Math.max(0, Math.min(2000, rs.score));
+                    flashRef.current[d.id] = 1;
+                    bursts.emit(
+                      new THREE.Vector3(d.x, 1.0, 1.35),
+                      rs.x < 0 ? 0xef4444 : 0x3b82f6,
+                      8,
+                      3.6,
+                    );
+                    rings.emit(new THREE.Vector3(d.x, 0.75, 1.45), 0xfacc15, 1.8, 0.04);
+                    setScores({ ...scoresRef.current });
+                  }
+                });
               }
 
               const noteSpeed = 3.8 + elapsed * 0.16;
@@ -616,11 +695,12 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
                 n.mesh.rotation.z += dt * 4;
 
                 drummers.forEach((d) => {
-                  if (d.id === humanPlayerId || n.hitBy.has(d.id)) return;
+                  // Only simulate CPU drummers; never overwrite local or remote human seats!
+                  if (d.id === humanPlayerId || hasRealOnlinePlayer(liveSync, d.id) || n.hitBy.has(d.id)) return;
                   if (Math.abs(n.x - -2.5) < 0.26) {
                     n.hitBy.add(d.id);
                     const acc = Math.min(0.95, 0.72 * skill);
-                    if (Math.random() < acc) {
+                    if (aiRng() < acc) {
                       scoresRef.current[d.id] = (scoresRef.current[d.id] ?? 0) + 12;
                       flashRef.current[d.id] = 1;
                       bursts.emit(new THREE.Vector3(d.x, 1.0, 1.35), n.kind === 'don' ? 0xef4444 : 0x3b82f6, 6, 3.2);
@@ -639,12 +719,15 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
               if (humanPlayerId !== null && hitReqRef.current) {
                 const kind = hitReqRef.current;
                 hitReqRef.current = null;
+                myHitsRef.current += 1;
                 flashRef.current[humanPlayerId] = 1;
                 const cand = notes.find(
                   (n) => !n.hitBy.has(humanPlayerId) && Math.abs(n.x - -2.5) < 0.82,
                 );
                 const hd = drummers.find((d) => d.id === humanPlayerId);
+                let wasGood = false;
                 if (cand && cand.kind === kind) {
+                  wasGood = true;
                   cand.hitBy.add(humanPlayerId);
                   const pts = Math.abs(cand.x - -2.5) < 0.32 ? 16 : 10;
                   scoresRef.current[humanPlayerId] = (scoresRef.current[humanPlayerId] ?? 0) + pts;
@@ -668,6 +751,15 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
                   setJudge('空振り… -4点');
                 }
                 setScores({ ...scoresRef.current });
+                if (liveSync.isOnlineLive) {
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: kind === 'don' ? -1 : 1,
+                    z: Math.min(200, myHitsRef.current),
+                    flag: wasGood ? 1 : 2,
+                    action: wasGood ? kind : 'miss',
+                  });
+                }
               }
 
               drummers.forEach((d) => {
@@ -697,6 +789,16 @@ export const SharedTaikoRhythmGame: React.FC<SharedMiniGameProps> = ({
 
               if (rem <= 0) {
                 finishedRef.current = true;
+                if (liveSync.isOnlineLive && humanPlayerId !== null) {
+                  liveSync.publishState({
+                    score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+                    x: 0,
+                    z: Math.min(200, myHitsRef.current),
+                    flag: 3,
+                    action: 'goal',
+                    immediate: true,
+                  });
+                }
                 sfx.playSuccess();
                 finishRef.current(scoresRef.current);
               }
@@ -1572,6 +1674,7 @@ export const SharedChohanDiceGame: React.FC<SharedMiniGameProps> = ({
   onFinishAll,
 }) => {
   const sfx = useMiniGameSfx();
+  const liveSync = useLiveSync();
   const [round, setRound] = useState(1);
   const [dice, setDice] = useState<[number, number]>([1, 1]);
   const [rolling, setRolling] = useState(false);
@@ -1593,25 +1696,78 @@ export const SharedChohanDiceGame: React.FC<SharedMiniGameProps> = ({
 
   useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
 
+  // Mirror remote online friends' real live scores & choices (never fake them with CPU!)
+  useEffect(() => {
+    if (!liveSync.isOnlineLive) return;
+    let changed = false;
+    const next = { ...scoresRef.current };
+    participants.forEach((p) => {
+      if (!isRemoteHumanSeat(liveSync, p.id)) return;
+      const uid = getSeatUid(liveSync, p.id);
+      const rs = liveSync.remoteStates[uid];
+      if (rs && rs.score > (next[p.id] ?? 0)) {
+        next[p.id] = Math.min(2000, rs.score);
+        changed = true;
+      }
+    });
+    if (changed) {
+      scoresRef.current = next;
+      setScores(next);
+    }
+  }, [liveSync, liveSync.remoteStates, participants]);
+
   const choose = (pick: 'low' | 'seven' | 'high') => {
     if (rolling) return;
     setRolling(true);
-    const d1 = 1 + Math.floor(Math.random() * 6);
-    const d2 = 1 + Math.floor(Math.random() * 6);
+    const rng = liveSync.isOnlineLive
+      ? createSeededRng(liveSync.roundSeed + 1007 + round * 31)
+      : Math.random;
+    const d1 = 1 + Math.floor(rng() * 6);
+    const d2 = 1 + Math.floor(rng() * 6);
     const sum = d1 + d2;
     const ans: 'low' | 'seven' | 'high' = sum < 7 ? 'low' : sum === 7 ? 'seven' : 'high';
     setDice([d1, d2]);
 
+    if (liveSync.isOnlineLive && humanPlayerId !== null) {
+      const pickCode = pick === 'low' ? 1 : pick === 'seven' ? 2 : 3;
+      liveSync.publishState({
+        score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+        x: pickCode,
+        z: round,
+        flag: 1,
+        action: pick,
+        immediate: true,
+      });
+    }
+
     const t1 = window.setTimeout(() => {
       const skill = getCpuSkillFactor(cpuDifficulty);
+      const aiRng = liveSync.isOnlineLive
+        ? createSeededRng(liveSync.roundSeed + 1051 + round * 37)
+        : Math.random;
       let humanWon = false;
       participants.forEach((p) => {
+        if (isRemoteHumanSeat(liveSync, p.id)) {
+          // Trust remote friend's own pick & live score instead of guessing with CPU AI!
+          const uid = getSeatUid(liveSync, p.id);
+          const rs = liveSync.remoteStatesRef.current[uid];
+          if (rs && rs.score > (scoresRef.current[p.id] ?? 0)) {
+            scoresRef.current[p.id] = Math.min(2000, rs.score);
+          } else if (rs && rs.z === round) {
+            const rp: 'low' | 'seven' | 'high' | null =
+              rs.x === 1 ? 'low' : rs.x === 2 ? 'seven' : rs.x === 3 ? 'high' : null;
+            if (rp === ans) {
+              scoresRef.current[p.id] = (scoresRef.current[p.id] ?? 0) + (ans === 'seven' ? 60 : 35);
+            }
+          }
+          return;
+        }
         const pChoice: 'low' | 'seven' | 'high' =
           p.id === humanPlayerId
             ? pick
-            : Math.random() < 0.32 * skill
+            : aiRng() < 0.32 * skill
               ? ans
-              : (['low', 'seven', 'high'] as const)[Math.floor(Math.random() * 3)];
+              : (['low', 'seven', 'high'] as const)[Math.floor(aiRng() * 3)];
         if (pChoice === ans) {
           const gain = ans === 'seven' ? 60 : 35;
           scoresRef.current[p.id] = (scoresRef.current[p.id] ?? 0) + gain;
@@ -1623,6 +1779,16 @@ export const SharedChohanDiceGame: React.FC<SharedMiniGameProps> = ({
           sfx.playMinus();
         }
       });
+      if (liveSync.isOnlineLive && humanPlayerId !== null) {
+        liveSync.publishState({
+          score: Math.min(2000, scoresRef.current[humanPlayerId] ?? 0),
+          x: pick === 'low' ? 1 : pick === 'seven' ? 2 : 3,
+          z: round,
+          flag: humanWon ? 2 : 1,
+          action: round >= 3 ? 'goal' : pick,
+          immediate: true,
+        });
+      }
       burstQueueRef.current = humanWon ? 'win' : 'miss';
       setScores({ ...scoresRef.current });
       setMsg(`出目 ${d1} + ${d2} = ${sum}（${ans === 'low' ? 'ロー' : ans === 'seven' ? '7ピッタリ' : 'ハイ'}）`);

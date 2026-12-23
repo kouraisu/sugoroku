@@ -83,6 +83,15 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
   timeScaleRef.current = timeScale;
   const isMobileRef = useRef(isMobileMode);
   isMobileRef.current = isMobileMode;
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const skyHexRef = useRef(skyHex);
+  skyHexRef.current = skyHex;
+
+  useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(skyHex);
+    }
+  }, [skyHex]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -94,7 +103,8 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
     const height = container.clientHeight || (compact ? 120 : 280);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(skyHex);
+    scene.background = new THREE.Color(skyHexRef.current);
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 120);
     camera.position.set(0, 4.2, 8.2);
@@ -281,8 +291,9 @@ export const MiniGame3DStage: React.FC<MiniGame3DStageProps> = ({
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
+      sceneRef.current = null;
     };
-  }, [skyHex, compact]);
+  }, [compact]);
 
   const stageClass = compact
     ? 'h-20 w-full pointer-events-none'

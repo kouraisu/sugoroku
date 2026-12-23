@@ -94,6 +94,7 @@ export interface BoardTile {
   nextIds: number[];
   value?: number;
   warpToId?: number;
+  mandatoryStop?: boolean;
   branchLabels?: Record<number, string>;
 }
 
@@ -148,6 +149,7 @@ export interface PlayerState {
   shielded: boolean;
   activeDoubleDice: boolean;
   activePowerBonus: number;
+  inkBlinded?: boolean;
 }
 
 export interface EventOutcome {
@@ -157,6 +159,7 @@ export interface EventOutcome {
   starDelta: number;
   moveDelta: number;
   grantItem?: ItemId;
+  specialEffect?: 'ink_blind' | 'oarfish_rescue' | 'whirlpool_swap' | 'crab_coin_rain';
 }
 
 export interface MiniGameParticipantResult {

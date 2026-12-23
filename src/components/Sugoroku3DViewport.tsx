@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHARACTERS, CHARACTER_ORDER } from '../game/boardData';
+import { findBoardPath } from '../game/rules';
 import { BoardCourse, GameScreenState, PlayerState, TurnPhase } from '../game/types';
 import { BoardBannerEvent } from './BoardBannerFX';
 import { sound } from '../game/sound';
@@ -111,6 +112,9 @@ interface PawnAnimState {
   targetZ: number;
   hopProgress: number;
   lastTileId: number;
+  displayTileId: number;
+  stepQueue: number[];
+  initialized: boolean;
   facingY: number;
   squash: number;
 }
@@ -574,7 +578,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
             : isSnow
               ? 0xdbeafe
               : isOcean
-                ? 0xbae6fd
+                ? 0x0c4a6e
                 : isEdo
                   ? 0xf5ecd7
                   : 0xdaf3ff;
@@ -668,32 +672,32 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         seagulls.forEach((sg) => { sg.group.visible = false; });
       } else if (isOcean) {
         oceanMat.map = waterTex;
-        oceanMat.color.setHex(0x38bdf8);
-        oceanMat.emissive.setHex(0x0369a1);
-        oceanMat.emissiveIntensity = 0.14;
-        foamMat.color.setHex(0xf0f9ff);
-        foamMat.emissive.setHex(0x000000);
-        foamMat.emissiveIntensity = 0;
-        foamMat.opacity = 0.88;
-        cliffMat.color.setHex(0x64748b);
-        beachMat.color.setHex(0xfde68a);
-        grassMat.map = grassTex;
-        grassMat.color.setHex(0xa7f3d0);
-        isletRockMat.color.setHex(0x64748b);
-        isletGrassMat.color.setHex(0x2dd4bf);
-        hemiLight.color.setHex(0x7dd3fc);
-        hemiLight.groundColor.setHex(0x0d9488);
-        hemiLight.intensity = 0.62;
-        sunLight.color.setHex(0xfffbeb);
-        sunLight.intensity = 1.08;
-        rimLight.color.setHex(0xe0f2fe);
-        rimLight.intensity = 0.55;
-        sailboat1.visible = true;
-        sailboat2.visible = true;
-        rainbowArch.visible = true;
-        balloon1.visible = true;
-        balloon2.visible = true;
-        seagulls.forEach((sg) => { sg.group.visible = true; });
+        oceanMat.color.setHex(0x0369a1);
+        oceanMat.emissive.setHex(0x0e7490);
+        oceanMat.emissiveIntensity = 0.28;
+        foamMat.color.setHex(0x22d3ee);
+        foamMat.emissive.setHex(0x0891b2);
+        foamMat.emissiveIntensity = 0.35;
+        foamMat.opacity = 0.6;
+        cliffMat.color.setHex(0x0f766e);
+        beachMat.color.setHex(0x115e59);
+        grassMat.map = null;
+        grassMat.color.setHex(0x134e4a);
+        isletRockMat.color.setHex(0x0c4a6e);
+        isletGrassMat.color.setHex(0x0d9488);
+        hemiLight.color.setHex(0x67e8f9);
+        hemiLight.groundColor.setHex(0x042f49);
+        hemiLight.intensity = 0.72;
+        sunLight.color.setHex(0xa5f3fc);
+        sunLight.intensity = 0.92;
+        rimLight.color.setHex(0x22d3ee);
+        rimLight.intensity = 0.72;
+        sailboat1.visible = false;
+        sailboat2.visible = false;
+        rainbowArch.visible = false;
+        balloon1.visible = false;
+        balloon2.visible = false;
+        seagulls.forEach((sg) => { sg.group.visible = false; });
       } else {
         oceanMat.map = waterTex;
         oceanMat.color.setHex(0xffffff);
@@ -1262,16 +1266,16 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           animatedLandmarks.floatingProps.push({ mesh: fish, baseY: fy, phase: idx * 1.15 });
         });
 
-        // Vibrant coral reef clusters ringing the shoreline and lagoon
+        // Vibrant coral reef clusters ringing the open seabed clear of all tiles
         const coralSpecs: [number, number, number, number, number][] = [
-          [-34, 0, -2, 0xf43f5e, 1.35],
-          [35, 0, -4, 0xf97316, 1.25],
-          [-12, 0, -22, 0xa855f7, 1.3],
-          [16, 0, -22, 0xec4899, 1.2],
-          [-24, 0, 21, 0x14b8a6, 1.25],
-          [22, 0, 22, 0xf43f5e, 1.15],
-          [-11, 0, 1.5, 0xfacc15, 1.1],
-          [13, 0, -1.5, 0xf472b6, 1.15],
+          [-42, 0, -8, 0xf43f5e, 1.35],
+          [44, 0, -6, 0xf97316, 1.25],
+          [-18, 0, -31, 0xa855f7, 1.3],
+          [20, 0, -31, 0xec4899, 1.2],
+          [-29, 0, 29, 0x14b8a6, 1.25],
+          [28, 0, 28, 0xf43f5e, 1.15],
+          [-10, 0, -6, 0xfacc15, 1.05],
+          [8, 0, -8, 0xf472b6, 1.05],
         ];
         coralSpecs.forEach(([cx, cy, cz, col, sc]) => {
           const reef = createCoralReefGroup(col);
@@ -1280,20 +1284,95 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           courseGroup.add(reef);
         });
 
-        // Beach parasols along the sunny seafood shore
-        [
-          { x: -3.5, z: 25.0, col: 0x0ea5e9 },
-          { x: 10.0, z: 25.4, col: 0xf43f5e },
-          { x: 35.5, z: 12.0, col: 0xfacc15 },
-          { x: -36.5, z: 12.0, col: 0x10b981 },
-        ].forEach((b) => {
-          const p = createBeachParasolGroup(b.col);
-          p.position.set(b.x, -0.45, b.z);
-          courseGroup.add(p);
+        // Deep-sea curved kelp clusters & floating pearl lanterns framing the seabed
+        const kelpMat = new THREE.MeshStandardMaterial({
+          color: 0x0d9488,
+          emissive: 0x0f766e,
+          emissiveIntensity: 0.28,
+          roughness: 0.55,
         });
+        const kelpLeafMat = new THREE.MeshStandardMaterial({
+          color: 0x14b8a6,
+          emissive: 0x0d9488,
+          emissiveIntensity: 0.32,
+          roughness: 0.45,
+          side: THREE.DoubleSide,
+        });
+        const pearlOrbMat = new THREE.MeshStandardMaterial({
+          color: 0xe0f2fe,
+          emissive: 0x22d3ee,
+          emissiveIntensity: 0.85,
+          roughness: 0.15,
+          metalness: 0.2,
+        });
+        const kelpSpots: [number, number, number][] = [
+          [-44, 12, 1.15],
+          [-33, -26, 1.25],
+          [36, -25, 1.2],
+          [43, 14, 1.2],
+          [-6, 29, 1.05],
+          [12, 28, 1.1],
+          [-46, -16, 1.3],
+          [48, -16, 1.25],
+        ];
+        const kelpCurveA = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0.45, 2.0, 0.2),
+          new THREE.Vector3(-0.35, 4.1, -0.15),
+          new THREE.Vector3(0.55, 6.0, 0.25),
+        ]);
+        const kelpCurveB = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.4, 0, -0.3),
+          new THREE.Vector3(-0.1, 1.8, -0.6),
+          new THREE.Vector3(0.7, 3.6, -0.2),
+          new THREE.Vector3(0.1, 5.1, -0.45),
+        ]);
+        const kelpGeoA = new THREE.TubeGeometry(kelpCurveA, 14, 0.16, 6, false);
+        const kelpGeoB = new THREE.TubeGeometry(kelpCurveB, 12, 0.12, 6, false);
+        const leafGeo = new THREE.PlaneGeometry(0.95, 0.34);
+        const pearlGeo = new THREE.SphereGeometry(0.48, 10, 8);
+        kelpSpots.forEach(([kx, kz, sc], idx) => {
+          const cluster = new THREE.Group();
+          cluster.position.set(kx, -0.1, kz);
+          cluster.rotation.y = idx * 1.1;
+          cluster.scale.setScalar(sc);
 
-        // Raised northern seafood boardwalk terrace supporting goal
-        const oceanTerraceMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.8 });
+          const frondA = new THREE.Mesh(kelpGeoA, kelpMat);
+          const frondB = new THREE.Mesh(kelpGeoB, kelpMat);
+          cluster.add(frondA, frondB);
+
+          // Add wavy side blades along each frond
+          for (let li = 0; li < 4; li++) {
+            const blade = new THREE.Mesh(leafGeo, kelpLeafMat);
+            blade.position.set(li % 2 === 0 ? 0.55 : -0.35, 1.4 + li * 1.15, (li - 1.5) * 0.12);
+            blade.rotation.z = li % 2 === 0 ? 0.38 : -0.42;
+            blade.rotation.y = li * 0.55;
+            cluster.add(blade);
+          }
+
+          courseGroup.add(cluster);
+
+          if (idx % 2 === 0) {
+            const pearl = new THREE.Mesh(pearlGeo, pearlOrbMat);
+            const pBaseY = 1.65;
+            pearl.position.set(kx + 1.2, pBaseY, kz - 0.9);
+            courseGroup.add(pearl);
+            animatedLandmarks.floatingProps.push({
+              mesh: pearl,
+              baseY: pBaseY,
+              phase: idx * 0.9,
+            });
+          }
+        });
+        dynamicDisposables.push(kelpMat, kelpLeafMat, pearlOrbMat, kelpGeoA, kelpGeoB, leafGeo, pearlGeo);
+
+        // Raised glowing deep-sea coral terrace supporting Dragon Palace goal
+        const oceanTerraceMat = new THREE.MeshStandardMaterial({
+          color: 0x0e7490,
+          emissive: 0x155e75,
+          emissiveIntensity: 0.2,
+          roughness: 0.55,
+        });
         const oceanGoalMound = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.4, 1.8, 24), oceanTerraceMat);
         const oceanGoalPos = tileToWorld(activeCourse.tiles[activeCourse.goalTileId], activeCourse.id);
         oceanGoalMound.position.set(oceanGoalPos.x, 0.72, oceanGoalPos.z);
@@ -1786,6 +1865,40 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
           yatai.position.set(yx, yy, yz);
           yatai.rotation.y = ry;
           courseGroup.add(yatai);
+          if (tile.mandatoryStop) {
+            const goldRing = new THREE.Mesh(
+              new THREE.TorusGeometry(1.78, 0.085, 10, 32),
+              new THREE.MeshBasicMaterial({
+                color: 0xfacc15,
+                transparent: true,
+                opacity: 0.9,
+              }),
+            );
+            goldRing.rotation.x = Math.PI / 2;
+            goldRing.position.set(pos.x, pos.y + 0.08, pos.z);
+            courseGroup.add(goldRing);
+            dynamicDisposables.push(goldRing.geometry, goldRing.material as THREE.Material);
+
+            const starSign = new THREE.Mesh(
+              new THREE.OctahedronGeometry(0.42, 0),
+              new THREE.MeshStandardMaterial({
+                color: 0xfde047,
+                emissive: 0xd97706,
+                emissiveIntensity: 0.65,
+                roughness: 0.25,
+                metalness: 0.6,
+              }),
+            );
+            const signBaseY = pos.y + 2.15;
+            starSign.position.set(pos.x, signBaseY, pos.z);
+            courseGroup.add(starSign);
+            dynamicDisposables.push(starSign.geometry, starSign.material as THREE.Material);
+            animatedLandmarks.floatingProps.push({
+              mesh: starSign,
+              baseY: signBaseY,
+              phase: tile.id * 0.5,
+            });
+          }
         } else if (tile.type === 'warp') {
           const torii = createToriiWarpGroup();
           torii.position.set(pos.x, pos.y, pos.z - 1.45);
@@ -1835,6 +1948,9 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         targetZ: startPt.z,
         hopProgress: 1,
         lastTileId: 0,
+        displayTileId: 0,
+        stepQueue: [],
+        initialized: false,
         facingY: 0,
         squash: 1,
       });
@@ -2266,13 +2382,14 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
             m.scale,
           );
         } else {
-          m.y += m.speedY * dt * (isVolcanoCourse ? 1.55 : 0.95);
+          const isOceanCourse = curCourse.id === 'ocean';
+          m.y += m.speedY * dt * (isVolcanoCourse ? 1.55 : isOceanCourse ? 1.45 : 0.95);
           if (m.y > 16.5) m.y = 0.6 + (i % 3);
-          const swayX = Math.sin(elapsed * 0.85 + m.driftPhase) * 1.1;
+          const swayX = Math.sin(elapsed * (isOceanCourse ? 1.35 : 0.85) + m.driftPhase) * (isOceanCourse ? 1.4 : 1.1);
           const swayZ = Math.cos(elapsed * 0.75 + m.driftPhase) * 1.1;
           _dummy.position.set(m.x + swayX, m.y, m.z + swayZ);
           _dummy.rotation.set(0, elapsed * m.rotSpeed, elapsed * 0.5);
-          const sparkle = (0.72 + Math.sin(elapsed * 4.0 + m.driftPhase) * 0.32) * m.scale * 1.15;
+          const sparkle = (0.72 + Math.sin(elapsed * 4.0 + m.driftPhase) * 0.32) * m.scale * (isOceanCourse ? 1.35 : 1.15);
           _dummy.scale.set(sparkle, sparkle, sparkle);
         }
         _dummy.updateMatrix();
@@ -2405,41 +2522,81 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         const sameTile = curPlayers.filter((pl) => pl.tileId === p.tileId);
         const slotIdx = sameTile.findIndex((pl) => pl.id === p.id);
         const slot = getPawnSlotOffset(slotIdx, sameTile.length);
-        const tilePt = tileMap.get(p.tileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
-        const destX = tilePt.x + slot.dx;
-        const destY = tilePt.y;
-        const destZ = tilePt.z + slot.dz;
 
-        if (p.tileId !== anim.lastTileId) {
+        // Snap on very first frame so initial spawn/reconnect doesn't hop from tile 0
+        if (!anim.initialized) {
+          const initPt = tileMap.get(p.tileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
+          anim.x = initPt.x + slot.dx;
+          anim.y = initPt.y;
+          anim.z = initPt.z + slot.dz;
           anim.startX = anim.x;
           anim.startY = anim.y;
           anim.startZ = anim.z;
-          anim.targetX = destX;
-          anim.targetY = destY;
-          anim.targetZ = destZ;
-          anim.hopProgress = 0;
+          anim.targetX = anim.x;
+          anim.targetY = anim.y;
+          anim.targetZ = anim.z;
           anim.lastTileId = p.tileId;
+          anim.displayTileId = p.tileId;
+          anim.stepQueue = [];
+          anim.hopProgress = 1;
+          anim.initialized = true;
+        } else if (p.tileId !== anim.lastTileId) {
+          const tailTileId =
+            anim.stepQueue.length > 0
+              ? anim.stepQueue[anim.stepQueue.length - 1]
+              : anim.displayTileId;
+          const nextSteps = findBoardPath(curCourse, tailTileId, p.tileId, 18);
+          anim.stepQueue.push(...nextSteps);
+          // Safety cap so stale reconnect bursts don't queue forever
+          if (anim.stepQueue.length > 24) {
+            anim.stepQueue = anim.stepQueue.slice(-1);
+          }
+          anim.lastTileId = p.tileId;
+        }
 
-          const dx = destX - anim.startX;
-          const dz = destZ - anim.startZ;
+        // Start next queued step hop immediately when idle
+        if (anim.hopProgress >= 1 && anim.stepQueue.length > 0) {
+          const nextTileId = anim.stepQueue.shift()!;
+          const isFinalDest = anim.stepQueue.length === 0 && nextTileId === p.tileId;
+          const stepPt = tileMap.get(nextTileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
+          const dxSlot = isFinalDest ? slot.dx : 0;
+          const dzSlot = isFinalDest ? slot.dz : 0;
+          anim.startX = anim.x;
+          anim.startY = anim.y;
+          anim.startZ = anim.z;
+          anim.targetX = stepPt.x + dxSlot;
+          anim.targetY = stepPt.y;
+          anim.targetZ = stepPt.z + dzSlot;
+          anim.displayTileId = nextTileId;
+          anim.hopProgress = 0;
+
+          const dx = anim.targetX - anim.startX;
+          const dz = anim.targetZ - anim.startZ;
           if (dx * dx + dz * dz > 0.01) {
             anim.facingY = Math.atan2(dx, dz);
           }
-        } else {
-          anim.targetX = destX;
-          anim.targetY = destY;
-          anim.targetZ = destZ;
+        } else if (anim.hopProgress >= 1 && anim.stepQueue.length === 0) {
+          const tilePt = tileMap.get(anim.displayTileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
+          anim.targetX = tilePt.x + slot.dx;
+          anim.targetY = tilePt.y;
+          anim.targetZ = tilePt.z + slot.dz;
         }
 
         if (anim.hopProgress < 1) {
-          anim.hopProgress = Math.min(1, anim.hopProgress + dt * 4.8);
+          // Slightly brisker hops when catching up through a queued multi-step path
+          const hopDistSq =
+            (anim.targetX - anim.startX) ** 2 + (anim.targetZ - anim.startZ) ** 2;
+          const isLongWarp = hopDistSq > 120;
+          const hopSpeed = isLongWarp ? 2.9 : anim.stepQueue.length > 0 ? 5.8 : 4.8;
+          anim.hopProgress = Math.min(1, anim.hopProgress + dt * hopSpeed);
           const t = anim.hopProgress;
           anim.x = THREE.MathUtils.lerp(anim.startX, anim.targetX, t);
           anim.z = THREE.MathUtils.lerp(anim.startZ, anim.targetZ, t);
-          anim.y = THREE.MathUtils.lerp(anim.startY, anim.targetY, t) + Math.sin(t * Math.PI) * 1.35;
+          const arcHeight = isLongWarp ? 3.2 : 1.35;
+          anim.y = THREE.MathUtils.lerp(anim.startY, anim.targetY, t) + Math.sin(t * Math.PI) * arcHeight;
           anim.squash = t < 0.3 ? 1.15 : t > 0.85 ? 0.82 : 1.04;
           if (anim.hopProgress >= 1) {
-            spawnBurst(anim.x, anim.y, anim.z, 0xffffff, 8);
+            spawnBurst(anim.x, anim.y, anim.z, isLongWarp ? 0xa78bfa : 0xffffff, isLongWarp ? 16 : 8);
           }
         } else {
           const dampK = 1 - Math.exp(-10 * dt);
@@ -2477,11 +2634,11 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         }
       }
 
-      // Active turn tile halo pulse underneath current player's tile
+      // Active turn tile halo pulse underneath current player's visible tile
       const activePlayer = curPlayers[curIdx];
       const activeAnim = pawnAnims.get(curIdx);
       if (curScreen === 'playing' && activePlayer && activeAnim) {
-        const haloPt = tileMap.get(activePlayer.tileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
+        const haloPt = tileMap.get(activeAnim.displayTileId) ?? tileToWorld(curCourse.tiles[0], curCourse.id);
         turnHaloMesh.visible = true;
         turnHaloMesh.position.set(haloPt.x, haloPt.y + 0.055, haloPt.z);
         const haloPulse = 1 + Math.sin(elapsed * 5.2) * 0.09;

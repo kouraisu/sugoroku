@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Camera, ChevronDown, ChevronUp, Shield } from 'lucide-react';
 import { CHARACTERS, CPU_DIFFICULTY_META, ITEMS, WIN_RULE_META } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
-import { STAR_TARGET_COUNT } from '../game/rules';
+import { getDynamicCourseDiceShift, STAR_TARGET_COUNT } from '../game/rules';
 import { BoardCourse, CpuDifficulty, ItemId, PlayerState, TurnPhase, WinRuleMode } from '../game/types';
 import { CameraViewMode } from './Sugoroku3DViewport';
 
@@ -107,6 +107,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
   const canHumanRoll = !activePlayer.isCpu && phase === 'ready';
   const showCpuControls = activePlayer.isCpu && phase !== 'minigame_play';
   const starGoalLeft = Math.max(0, STAR_TARGET_COUNT - Math.max(...players.map((p) => p.stars)));
+  const dynamicShift = getDynamicCourseDiceShift(course.id, turnNumber);
 
   return (
     <div className="relative z-10 flex-1 flex flex-col justify-between p-2.5 sm:p-3 md:p-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pointer-events-none">
@@ -143,6 +144,14 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
                     className="absolute -bottom-1 -right-1 rounded-full bg-[#10B981] p-0.5 text-white"
                   >
                     <Shield className="h-2.5 w-2.5" />
+                  </span>
+                )}
+                {player.inkBlinded && (
+                  <span
+                    title="タコの墨状態（次の分岐が自動選択）"
+                    className="absolute -top-1 -left-1 rounded-full bg-[#0F172A] px-1 text-[9px] font-black leading-tight text-white border border-white"
+                  >
+                    墨
                   </span>
                 )}
               </div>
@@ -201,8 +210,24 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
           >
             {/* Status Message & Buffs */}
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-xs text-[#64748B]">
+              <div className="flex items-center gap-2 flex-wrap text-xs text-[#64748B]">
                 <span className="font-black text-[#0284C7]">{activePlayer.name} のターン</span>
+                {dynamicShift && (
+                  <span
+                    className={`font-black ${
+                      dynamicShift.delta < 0
+                        ? 'text-[#DC2626]'
+                        : dynamicShift.delta === 0
+                          ? 'text-[#475569]'
+                          : 'text-[#0284C7]'
+                    }`}
+                  >
+                    · {dynamicShift.label}
+                  </span>
+                )}
+                {activePlayer.inkBlinded && (
+                  <span className="font-black text-[#0F172A]">· タコ墨(次分岐自動)</span>
+                )}
                 {activePlayer.activeDoubleDice && (
                   <span className="font-bold text-[#2563EB]">· ダブルサイコロ発動中</span>
                 )}

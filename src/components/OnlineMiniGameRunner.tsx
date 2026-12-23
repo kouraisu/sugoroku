@@ -1,13 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Loader2, Play, Users } from 'lucide-react';
+import { Award, CheckCircle2, Loader2, Play, Radio, Users } from 'lucide-react';
 import { CHARACTERS, MINIGAME_CATALOG } from '../game/boardData';
 import { CHARACTER_AVATARS } from '../game/assets';
 import { sound } from '../game/sound';
 import { MiniGameId, MiniGameParticipantResult } from '../game/types';
-import { MiniGameScoreData, OnlineSeatPlayer, RoomMemberData } from '../firebase/onlineRoom';
+import {
+  LiveMiniGameStateData,
+  MiniGameScoreData,
+  OnlineSeatPlayer,
+  RoomMemberData,
+  subscribeLiveMiniGameStates,
+} from '../firebase/onlineRoom';
 import { MiniGameModal } from './MiniGameModal';
+import { LiveSyncProvider } from './minigames/shared/LiveSyncContext';
 
 interface OnlineMiniGameRunnerProps {
+  roomId: string;
+  isOnlineHost: boolean;
   miniGameId: MiniGameId;
   roundKey: string;
   myPlayer: OnlineSeatPlayer;
@@ -19,7 +28,64 @@ interface OnlineMiniGameRunnerProps {
   onSubmitScore: (score: number) => void;
 }
 
+function getActionBadge(action?: string): string | null {
+  switch (action) {
+    case 'goal':
+      return 'ゴール!';
+    case 'caught':
+      return 'アウト!';
+    case 'look':
+      return '赤信号';
+    case 'chant':
+      return '予告中';
+    case 'go':
+      return '青信号';
+    case 'move':
+      return '前進中';
+    case 'stop':
+      return '停止';
+    case 'pull':
+      return '全力引き';
+    case 'hit':
+      return 'ヒット!';
+    case 'bomb':
+      return '爆発!';
+    case 'miss':
+      return 'ミス';
+    case 'jump':
+      return 'ジャンプ';
+    case 'out':
+      return '脱落';
+    case 'safe':
+      return '生存中';
+    case 'gold':
+      return '黄金!';
+    case 'flash':
+      return 'フラッシュ!';
+    case 'don':
+      return 'ドン!';
+    case 'ka':
+      return 'カッ!';
+    case 'low':
+      return 'ロー選択';
+    case 'seven':
+      return '7選択';
+    case 'high':
+      return 'ハイ選択';
+    case 'pump':
+      return '注入!';
+    case 'cash':
+      return '確定!';
+    case 'bust':
+      return '破裂!';
+    default:
+      return null;
+  }
+}
+
 export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
+  roomId,
+  isOnlineHost,
   miniGameId,
   roundKey,
   myPlayer,
@@ -35,13 +101,24 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
   const [localReadyClicked, setLocalReadyClicked] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [started, setStarted] = useState(false);
+  const [liveStates, setLiveStates] = useState<LiveMiniGameStateData[]>([]);
 
   // Reset gate state when a new round begins
   useEffect(() => {
     setLocalReadyClicked(false);
     setCountdown(null);
     setStarted(false);
+    setLiveStates([]);
   }, [roundKey]);
+
+  // Real-time Firestore listener for ALL participants' live mini-game state
+  useEffect(() => {
+    if (!roomId || !roundKey) return;
+    const unsub = subscribeLiveMiniGameStates(roomId, roundKey, (states) => {
+      setLiveStates(states);
+    });
+    return () => unsub();
+  }, [roomId, roundKey]);
 
   const isSeatReady = (seat: OnlineSeatPlayer) => {
     if (seat.isCpu || !seat.ownerUid) return true;
@@ -104,6 +181,7 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
           <div className="space-y-1.5 text-left">
             {humanSeats.map((p) => {
               const sub = roundScores.find((s) => s.uid === p.ownerUid);
+              const live = liveStates.find((s) => s.uid === p.ownerUid);
               return (
                 <div
                   key={p.ownerUid}
@@ -116,8 +194,12 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
                     />
                     <span>{p.name}</span>
                   </span>
-                  <span className={`font-num font-black ${sub ? 'text-[#10B981]' : 'text-[#94A3B8]'}`}>
-                    {sub ? `${sub.score}${meta.scoreUnit}` : 'プレイ中…'}
+                  <span className={`font-num font-black ${sub ? 'text-[#10B981]' : 'text-[#0284C7]'}`}>
+                    {sub
+                      ? `${sub.score}${meta.scoreUnit}`
+                      : live
+                        ? `現在 ${live.score}${meta.scoreUnit}`
+                        : 'プレイ中…'}
                   </span>
                 </div>
               );
@@ -239,31 +321,43 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
   const liveStatusBanner = (
     <div
       data-testid="online-live-status-bar"
-      className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-[#0EA5E9]/35 bg-[#F0F9FF] px-3 py-2"
+      className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-[#0EA5E9]/35 bg-[#F0F9FF] px-2.5 sm:px-3 py-1.5 sm:py-2"
     >
-      <span className="text-[11px] font-black text-[#0369A1] mr-1">全員同時対戦中</span>
+      <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#0369A1] mr-0.5">
+        <Radio className="h-3.5 w-3.5 animate-pulse text-[#DC2626]" />
+        <span>リアルタイム同期中</span>
+      </span>
       {humanSeats.map((p) => {
         const sub = roundScores.find((s) => s.uid === p.ownerUid);
+        const live = liveStates.find((s) => s.uid === p.ownerUid);
         const isMe = p.ownerUid === myPlayer.ownerUid;
+        const badge = sub ? '完了' : getActionBadge(live?.action);
         return (
           <span
             key={p.ownerUid}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
               sub
                 ? 'border-[#10B981]/40 bg-white text-[#1B5E42]'
                 : isMe
                   ? 'border-[#D9381E]/40 bg-[#FEF2EE] text-[#B82810]'
-                  : 'border-[#CBD5E1] bg-white text-[#475569]'
+                  : 'border-[#0EA5E9]/40 bg-white text-[#0369A1]'
             }`}
           >
             <span
               className="h-2 w-2 rounded-full shrink-0"
               style={{ backgroundColor: CHARACTERS[p.characterId].color }}
             />
-            <span>{p.name}</span>
+            <span className="max-w-[5.5rem] truncate">{p.name}</span>
             <span className="font-num font-black">
-              {sub ? `${sub.score}${meta.scoreUnit}` : 'プレイ中'}
+              {sub
+                ? `${sub.score}${meta.scoreUnit}`
+                : live
+                  ? `${live.score}${meta.scoreUnit}`
+                  : '同期中'}
             </span>
+            {badge && !sub && (
+              <span className="text-[9px] font-black opacity-80">{badge}</span>
+            )}
           </span>
         );
       })}
@@ -271,20 +365,30 @@ export const OnlineMiniGameRunner: React.FC<OnlineMiniGameRunnerProps> = ({
   );
 
   return (
-    <MiniGameModal
-      miniGameId={miniGameId}
-      players={allPlayers}
-      isPracticeMode={false}
-      isOnlineMode={true}
-      onlineHumanPlayerId={myPlayer.id}
-      cpuDifficulty="normal"
-      autoStart={true}
-      topBanner={liveStatusBanner}
-      onCompleteBoardMiniGame={(results: MiniGameParticipantResult[]) => {
-        const mine = results.find((r) => r.playerId === myPlayer.id);
-        onSubmitScore(mine?.score ?? results[0]?.score ?? 0);
-      }}
-      onClosePractice={() => {}}
-    />
+    <LiveSyncProvider
+      roomId={roomId}
+      roundKey={roundKey}
+      myUid={myPlayer.ownerUid}
+      mySeatIndex={myPlayer.id}
+      isOnlineHost={isOnlineHost}
+      allPlayers={allPlayers}
+      liveStates={liveStates}
+    >
+      <MiniGameModal
+        miniGameId={miniGameId}
+        players={allPlayers}
+        isPracticeMode={false}
+        isOnlineMode={true}
+        onlineHumanPlayerId={myPlayer.id}
+        cpuDifficulty="normal"
+        autoStart={true}
+        topBanner={liveStatusBanner}
+        onCompleteBoardMiniGame={(results: MiniGameParticipantResult[]) => {
+          const mine = results.find((r) => r.playerId === myPlayer.id);
+          onSubmitScore(mine?.score ?? results[0]?.score ?? 0);
+        }}
+        onClosePractice={() => {}}
+      />
+    </LiveSyncProvider>
   );
 };

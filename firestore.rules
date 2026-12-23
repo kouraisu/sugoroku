@@ -87,6 +87,21 @@ service cloud.firestore {
         && data.submittedAt is timestamp;
     }
 
+    function isValidLiveState(data) {
+      return data.keys().hasAll(['uid', 'seatIndex', 'roundKey', 'seq', 'score', 'x', 'z', 'flag', 'action', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'seatIndex', 'roundKey', 'seq', 'score', 'x', 'z', 'flag', 'action', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.seatIndex is number && data.seatIndex >= 0 && data.seatIndex <= 3
+        && isValidId(data.roundKey)
+        && data.seq is number && data.seq >= 0 && data.seq <= 1000000
+        && data.score is number && data.score >= 0 && data.score <= 2000
+        && data.x is number && data.x >= -20 && data.x <= 20
+        && data.z is number && data.z >= -200 && data.z <= 200
+        && data.flag is number && data.flag >= 0 && data.flag <= 20
+        && data.action is string && data.action.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
     // ---- Online Rooms ----
     match /rooms/{roomId} {
       // Single-doc get allowed for verified signed-in users entering a 6-char room code
@@ -218,6 +233,39 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/rooms/$(roomId)).data.pendingRoundKey == incoming().roundKey;
 
         allow update, delete: if false;
+      }
+
+      // ---- Subcollection: Real-Time Mini-Game Live State ----
+      match /live/{memberUid} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(memberUid)
+          && (memberUid == request.auth.uid || isRoomHost(roomId) || isRoomMember(roomId));
+        allow list: if isSignedIn() && (isRoomHost(roomId) || isRoomMember(roomId));
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidLiveState(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && isRoomMember(roomId)
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing'
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.pendingRoundKey == incoming().roundKey;
+
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidLiveState(incoming())
+          && incoming().uid == existing().uid
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (incoming().roundKey != existing().roundKey || incoming().seq >= existing().seq)
+          && isRoomMember(roomId)
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing'
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.pendingRoundKey == incoming().roundKey;
+
+        allow delete: if false;
       }
     }
   }

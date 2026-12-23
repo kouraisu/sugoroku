@@ -16,6 +16,13 @@ import { createContactShadowTexture, createDiceMaterials } from '../../three/tex
 import { useControlMode } from '../../game/controlMode';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
+import {
+  createSeededRng,
+  getSeatUid,
+  hasRealOnlinePlayer,
+  isRemoteHumanSeat,
+  useLiveSync,
+} from './shared/LiveSyncContext';
 
 /* 8. ハイ＆ロー！丁半ダイス (3D) */
 export const ChohanDiceGame: React.FC<MiniGamePlayProps> = ({
@@ -612,42 +619,71 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
   cpuDifficulty = 'normal',
   onFinishAll,
 }) => {
+  const liveSync = useLiveSync();
   const [gameState, setGameState] = useState<BalloonPumpGameState>(() =>
-    createBalloonPumpState(participants),
+    createBalloonPumpState(
+      participants,
+      undefined,
+      liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 1108) : Math.random,
+    ),
   );
   const [cpuSpeed, setCpuSpeed] = useState<1 | 2 | 4>(1);
   const stateRef = useRef<BalloonPumpGameState>(gameState);
   stateRef.current = gameState;
 
+  const actionStepRef = useRef(0);
+  const appliedRemoteSeqRef = useRef<Record<string, number>>({});
   const pumpAnimsRef = useRef<Record<number, number>>({});
   const finishedSentRef = useRef(false);
   const finishCbRef = useRef(onFinishAll);
   finishCbRef.current = onFinishAll;
 
   const activeActor = gameState.participants[gameState.turnIndex];
-  const hasCpuParticipant = gameState.participants.some((p) => p.isCpu);
+  const hasCpuParticipant = liveSync.isOnlineLive
+    ? gameState.participants.some((p) => !hasRealOnlinePlayer(liveSync, p.playerId))
+    : gameState.participants.some((p) => p.isCpu);
 
   const handleAction = useCallback(
-    (playerId: number, action: { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' }) => {
-      setGameState((prev) => {
-        if (prev.ended) return prev;
-        const next = applyBalloonPumpAction(prev, playerId, action);
-        if (next === prev) return prev;
+    (
+      playerId: number,
+      action: { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' },
+      broadcast = true,
+    ) => {
+      const prev = stateRef.current;
+      if (prev.ended) return;
+      const next = applyBalloonPumpAction(prev, playerId, action);
+      if (next === prev) return;
 
-        if (action.type === 'pump') {
-          pumpAnimsRef.current[playerId] = 1.0;
-          if (next.poppedByPlayerId !== null) {
-            sound.playFail();
-          } else {
-            sound.playStep();
-          }
+      actionStepRef.current += 1;
+      const stepNum = actionStepRef.current;
+      stateRef.current = next;
+
+      if (action.type === 'pump') {
+        pumpAnimsRef.current[playerId] = 1.0;
+        if (next.poppedByPlayerId !== null) {
+          sound.playFail();
         } else {
-          sound.playCoin();
+          sound.playStep();
         }
-        return next;
-      });
+      } else {
+        sound.playCoin();
+      }
+      setGameState(next);
+
+      if (broadcast && liveSync.isOnlineLive && playerId === liveSync.mySeatIndex) {
+        const me = next.participants.find((pp) => pp.playerId === playerId);
+        const popped = next.poppedByPlayerId === playerId;
+        liveSync.publishState({
+          score: Math.min(2000, me?.score ?? 0),
+          x: action.type === 'cash_out' ? 0 : action.amount,
+          z: Math.min(200, stepNum),
+          flag: popped ? 2 : action.type === 'cash_out' ? 3 : 1,
+          action: popped ? 'bust' : action.type === 'cash_out' ? 'cash' : 'pump',
+          immediate: true,
+        });
+      }
     },
-    [],
+    [liveSync],
   );
 
   // Trigger final callback cleanly after brief burst/cashout reveal
@@ -660,18 +696,45 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
     return () => clearTimeout(timer);
   }, [gameState.ended, cpuSpeed]);
 
-  // Automatic CPU turn orchestration around the shared 3D balloon
+  // Replay real remote online friend's pump / cash_out action on their turn
+  useEffect(() => {
+    if (!liveSync.isOnlineLive || gameState.ended) return;
+    const actor = gameState.participants[gameState.turnIndex];
+    if (!actor || actor.status !== 'active' || !isRemoteHumanSeat(liveSync, actor.playerId)) return;
+    const uid = getSeatUid(liveSync, actor.playerId);
+    const rs = liveSync.remoteStates[uid];
+    if (!rs) return;
+    const prevSeq = appliedRemoteSeqRef.current[uid] ?? 0;
+    if (rs.seq <= prevSeq || rs.z !== actionStepRef.current + 1) return;
+
+    appliedRemoteSeqRef.current[uid] = rs.seq;
+    const action: { type: 'pump'; amount: 1 | 2 | 3 } | { type: 'cash_out' } =
+      rs.x === 0
+        ? { type: 'cash_out' }
+        : { type: 'pump', amount: Math.max(1, Math.min(3, Math.round(rs.x))) as 1 | 2 | 3 };
+    handleAction(actor.playerId, action, false);
+  }, [liveSync, liveSync.remoteStates, gameState.ended, gameState.turnIndex, gameState.participants, handleAction]);
+
+  // Automatic CPU turn orchestration ONLY for genuine CPU seats (never remote friends!)
   useEffect(() => {
     if (gameState.ended) return;
     const actor = gameState.participants[gameState.turnIndex];
-    if (!actor || !actor.isCpu || actor.status !== 'active') return;
+    if (!actor || actor.status !== 'active') return;
+    const isGenuineCpu = liveSync.isOnlineLive
+      ? !hasRealOnlinePlayer(liveSync, actor.playerId)
+      : actor.isCpu;
+    if (!isGenuineCpu) return;
 
     const timer = window.setTimeout(() => {
-      const action = chooseCpuBalloonAction(stateRef.current, actor.playerId, cpuDifficulty);
-      handleAction(actor.playerId, action);
-    }, Math.max(100, Math.round(620 / cpuSpeed)));
+      const cpuRng = liveSync.isOnlineLive
+        ? createSeededRng(liveSync.roundSeed + 1200 + actionStepRef.current * 17 + actor.playerId)
+        : Math.random;
+      const action = chooseCpuBalloonAction(stateRef.current, actor.playerId, cpuDifficulty, cpuRng);
+      handleAction(actor.playerId, action, false);
+    }, Math.max(100, Math.round(620 / (liveSync.isOnlineLive ? 1 : cpuSpeed))));
     return () => clearTimeout(timer);
   }, [
+    liveSync,
     gameState.ended,
     gameState.turnIndex,
     gameState.air,
@@ -681,13 +744,17 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
     handleAction,
   ]);
 
-  // Keyboard shortcuts for active human player (1/2/3 to pump, Space to cash out)
+  // Keyboard shortcuts for active local human player (1/2/3 to pump, Space to cash out)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const cur = stateRef.current;
       if (cur.ended) return;
       const actor = cur.participants[cur.turnIndex];
-      if (!actor || actor.isCpu || actor.status !== 'active') return;
+      if (!actor || actor.status !== 'active') return;
+      const isLocalHuman = liveSync.isOnlineLive
+        ? actor.playerId === liveSync.mySeatIndex
+        : !actor.isCpu;
+      if (!isLocalHuman) return;
 
       if (e.code === 'Digit1' || e.code === 'Numpad1') {
         e.preventDefault();
@@ -705,9 +772,13 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleAction]);
+  }, [handleAction, liveSync.isOnlineLive, liveSync.mySeatIndex]);
 
-  const canHumanAct = Boolean(!gameState.ended && activeActor && !activeActor.isCpu);
+  const canHumanAct = Boolean(
+    !gameState.ended &&
+      activeActor &&
+      (liveSync.isOnlineLive ? activeActor.playerId === liveSync.mySeatIndex : !activeActor.isCpu),
+  );
 
   return (
     <div className="flex flex-col items-center gap-2.5 py-1 select-none">
@@ -770,9 +841,15 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
                     : p.status === 'cashed_out'
                       ? '安全確保'
                       : isTurn
-                        ? p.isCpu
-                          ? 'CPU思考中'
-                          : 'あなたの番'
+                        ? liveSync.isOnlineLive
+                          ? p.playerId === liveSync.mySeatIndex
+                            ? 'あなたの番'
+                            : isRemoteHumanSeat(liveSync, p.playerId)
+                              ? '友達の操作待ち'
+                              : 'CPU思考中'
+                          : p.isCpu
+                            ? 'CPU思考中'
+                            : 'あなたの番'
                         : '待機中'}
                 </div>
               </div>
@@ -1010,7 +1087,7 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
         >
           降りて確定 ({activeActor?.score ?? 0}点)
         </button>
-        {hasCpuParticipant && !gameState.ended && (
+        {!liveSync.isOnlineLive && hasCpuParticipant && !gameState.ended && (
           <div className="flex items-center gap-1 rounded-xl border border-[#0EA5E9]/30 bg-[#F0F9FF] p-1">
             {([1, 2, 4] as const).map((spd) => (
               <button

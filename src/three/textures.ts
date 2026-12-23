@@ -124,25 +124,33 @@ export function createTileCapTexture(tile: BoardTile, maxAnisotropy: number): TH
 
   ctx.clearRect(0, 0, size, size);
 
-  // Outer crisp white rim circle
-  ctx.fillStyle = pal.rim;
+  const isMandatoryShop = tile.type === 'shop' && Boolean(tile.mandatoryStop);
+
+  // Outer crisp white (or gleaming gold for mandatory passing shop) rim circle
+  ctx.fillStyle = isMandatoryShop ? '#FACC15' : pal.rim;
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size * 0.48, 0, Math.PI * 2);
   ctx.fill();
 
   // Inner saturated glossy pad
   const grad = ctx.createRadialGradient(size * 0.36, size * 0.3, 12, size / 2, size / 2, size * 0.44);
-  grad.addColorStop(0, pal.accent);
-  grad.addColorStop(0.35, pal.fill);
-  grad.addColorStop(1, pal.fill);
+  if (isMandatoryShop) {
+    grad.addColorStop(0, '#FDE047');
+    grad.addColorStop(0.45, '#F97316');
+    grad.addColorStop(1, '#C2410C');
+  } else {
+    grad.addColorStop(0, pal.accent);
+    grad.addColorStop(0.35, pal.fill);
+    grad.addColorStop(1, pal.fill);
+  }
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size * 0.43, 0, Math.PI * 2);
   ctx.fill();
 
   // Inner thin ring
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = isMandatoryShop ? 'rgba(254,249,195,0.92)' : 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = isMandatoryShop ? 7 : 5;
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size * 0.37, 0, Math.PI * 2);
   ctx.stroke();
@@ -167,12 +175,13 @@ export function createTileCapTexture(tile: BoardTile, maxAnisotropy: number): TH
   ctx.fillText(mainLabel, size / 2, size * 0.45);
 
   // Sub-label badge
+  const badgeText = isMandatoryShop ? '必ず停車' : pal.badge;
   ctx.font = `900 25px 'Noto Sans JP', sans-serif`;
   ctx.lineWidth = 4;
-  ctx.strokeStyle = tile.type === 'goal' ? '#FFFFFF' : 'rgba(15, 23, 42, 0.5)';
-  ctx.strokeText(pal.badge, size / 2, size * 0.72);
-  ctx.fillStyle = tile.type === 'goal' ? '#78350F' : '#FFFFFF';
-  ctx.fillText(pal.badge, size / 2, size * 0.72);
+  ctx.strokeStyle = tile.type === 'goal' ? '#FFFFFF' : 'rgba(15, 23, 42, 0.65)';
+  ctx.strokeText(badgeText, size / 2, size * 0.72);
+  ctx.fillStyle = tile.type === 'goal' ? '#78350F' : isMandatoryShop ? '#FEF08A' : '#FFFFFF';
+  ctx.fillText(badgeText, size / 2, size * 0.72);
 
   return configureColorTexture(new THREE.CanvasTexture(canvas), maxAnisotropy);
 }

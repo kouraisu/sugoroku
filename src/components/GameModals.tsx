@@ -166,24 +166,35 @@ export const BranchChoiceModal: React.FC<{
 export const ShopModal: React.FC<{
   player: PlayerState;
   starSoldOut?: boolean;
+  isMandatoryStop?: boolean;
+  remainingSteps?: number;
   onBuy: (itemId: ItemId) => void;
   onBuyStar: () => void;
   onClose: () => void;
-}> = ({ player, starSoldOut = false, onBuy, onBuyStar, onClose }) => {
+}> = ({ player, starSoldOut = false, isMandatoryStop = false, remainingSteps = 0, onBuy, onBuyStar, onClose }) => {
   const itemList = Object.values(ITEMS);
   const canBuyStar = !starSoldOut && player.coins >= STAR_SHOP_PRICE;
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="お祭り道具屋"
+      aria-label={isMandatoryStop ? '必ず停車・大売店' : 'お祭り道具屋'}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
     >
       <div className="w-full max-w-lg max-h-[92dvh] mobile-scroll rounded-2xl border-2 border-[#1F2421] bg-[#FFFDF8] p-4 sm:p-6 shadow-xl space-y-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShoppingBag className="h-5 w-5 text-[#C46218]" />
-            <h2 className="font-display text-xl font-black text-[#1F2421]">お祭り道具屋</h2>
+          <div>
+            {isMandatoryStop && (
+              <div className="text-[11px] font-black text-[#C2410C]">
+                必ず停車！通過ショップ{remainingSteps > 0 ? ` · 残り ${remainingSteps} マス` : ''}
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="h-5 w-5 text-[#C46218]" />
+              <h2 className="font-display text-xl font-black text-[#1F2421]">
+                {isMandatoryStop ? 'お祭り大売店' : 'お祭り道具屋'}
+              </h2>
+            </div>
           </div>
           <div className="flex items-center gap-1.5 text-sm font-black text-[#B46218] font-num">
             <Coins className="h-4 w-4" />
@@ -275,7 +286,7 @@ export const ShopModal: React.FC<{
             onClick={onClose}
             className="rounded-xl border border-[#1F2421]/20 bg-white px-5 py-2.5 text-sm font-bold text-[#1F2421] hover:bg-[#F7F1E3]"
           >
-            店を出る
+            {remainingSteps > 0 ? `残りの ${remainingSteps} マスへ進む` : '店を出る'}
           </button>
         </div>
       </div>

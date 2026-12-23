@@ -8,6 +8,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -69,6 +70,18 @@ export interface MiniGameScoreData {
   score: number;
 }
 
+export interface LiveMiniGameStateData {
+  uid: string;
+  seatIndex: number;
+  roundKey: string;
+  seq: number;
+  score: number;
+  x: number;
+  z: number;
+  flag: number;
+  action: string;
+}
+
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function normalizeRoomCode(raw: string): string {
@@ -109,6 +122,7 @@ export function sanitizePlayersForFirestore(players: OnlineSeatPlayer[]): Online
     activeDoubleDice: Boolean(p.activeDoubleDice),
     activePowerBonus: Math.max(0, Math.round(p.activePowerBonus)),
     shielded: Boolean(p.shielded),
+    inkBlinded: Boolean(p.inkBlinded),
   }));
 }
 
@@ -487,6 +501,64 @@ export function subscribeRoundScores(
     q,
     (snap) => {
       onData(snap.docs.map((d) => d.data() as MiniGameScoreData));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+function clampNum(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+export async function publishLiveMiniGameState(params: {
+  roomId: string;
+  uid: string;
+  seatIndex: number;
+  roundKey: string;
+  seq: number;
+  score: number;
+  x: number;
+  z: number;
+  flag: number;
+  action: string;
+}): Promise<void> {
+  const path = `rooms/${params.roomId}/live/${params.uid}`;
+  try {
+    await setDoc(doc(db, 'rooms', params.roomId, 'live', params.uid), {
+      uid: params.uid,
+      seatIndex: Math.round(clampNum(params.seatIndex, 0, 3)),
+      roundKey: params.roundKey.slice(0, 64),
+      seq: Math.round(clampNum(params.seq, 0, 1000000)),
+      score: Math.round(clampNum(params.score, 0, 2000)),
+      x: Number(clampNum(params.x, -20, 20).toFixed(2)),
+      z: Number(clampNum(params.z, -200, 200).toFixed(2)),
+      flag: Math.round(clampNum(params.flag, 0, 20)),
+      action: clampStr(params.action, 32, 'idle'),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeLiveMiniGameStates(
+  roomId: string,
+  roundKey: string,
+  onData: (states: LiveMiniGameStateData[]) => void,
+): Unsubscribe {
+  const path = `rooms/${roomId}/live`;
+  const q = query(
+    collection(db, 'rooms', roomId, 'live'),
+    where('roundKey', '==', roundKey),
+    limit(8),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as LiveMiniGameStateData));
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path);
