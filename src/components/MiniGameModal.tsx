@@ -9,7 +9,7 @@ import {
 import { CHARACTER_AVATARS } from '../game/assets';
 import { getMobileControlsHint, useControlMode } from '../game/controlMode';
 import { ControlModeToggle } from './ControlModeToggle';
-import { createInitialPlayers, resolveMiniGameRewards } from '../game/rules';
+import { createInitialPlayers, resolveMiniGameRewards, shuffleTurnOrder } from '../game/rules';
 import { sound } from '../game/sound';
 import {
   CpuDifficulty,
@@ -84,6 +84,7 @@ interface MiniGameModalProps {
   onlineHumanPlayerId?: number | null;
   forceSharedPractice?: boolean;
   autoStart?: boolean;
+  suppressLocalResults?: boolean;
   onCompleteBoardMiniGame: (results: MiniGameParticipantResult[]) => void;
   onCompleteDuel?: (winnerId: number | null, scores: Record<number, number>) => void;
   onClosePractice: () => void;
@@ -102,6 +103,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
   onlineHumanPlayerId = null,
   forceSharedPractice = false,
   autoStart = false,
+  suppressLocalResults = false,
   onCompleteBoardMiniGame,
   onCompleteDuel,
   onClosePractice,
@@ -131,18 +133,20 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     );
   }, [isPracticeMode, effectivePlayers]);
 
-  const cpuPlayers = useMemo(
-    () => (isPracticeMode || isOnlineMode ? [] : effectivePlayers.filter((p) => p.isCpu)),
-    [isPracticeMode, isOnlineMode, effectivePlayers],
-  );
+  const cpuPlayers = useMemo(() => {
+    if (isPracticeMode || isOnlineMode) return [];
+    const list = effectivePlayers.filter((p) => p.isCpu);
+    return isDuelMode ? list : shuffleTurnOrder(list);
+  }, [isPracticeMode, isOnlineMode, isDuelMode, effectivePlayers]);
   const humanPlayers = useMemo(() => {
     if (isPracticeMode) return [effectivePlayers[0]];
     if (isOnlineMode && onlineHumanPlayerId !== null) {
       const me = effectivePlayers.find((p) => p.id === onlineHumanPlayerId);
       return me ? [me] : effectivePlayers.slice(0, 1);
     }
-    return effectivePlayers.filter((p) => !p.isCpu);
-  }, [isPracticeMode, isOnlineMode, onlineHumanPlayerId, effectivePlayers]);
+    const list = effectivePlayers.filter((p) => !p.isCpu);
+    return isDuelMode ? list : shuffleTurnOrder(list);
+  }, [isPracticeMode, isOnlineMode, isDuelMode, onlineHumanPlayerId, effectivePlayers]);
 
   const useSharedArenaMode =
     !isDuelMode &&
@@ -285,6 +289,10 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     const resolved = resolveMiniGameRewards(effectivePlayers, allScores);
     setScoresByPlayerId(allScores);
     setFinalResults(resolved);
+    if (suppressLocalResults && !isPracticeMode && !isDuelMode) {
+      onCompleteBoardMiniGame(resolved);
+      return;
+    }
     sound.playFanfare();
     setStep('results');
   };
@@ -365,6 +373,10 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
     const resolved = resolveMiniGameRewards(activeRoster, allScores);
     setScoresByPlayerId(allScores);
     setFinalResults(resolved);
+    if (suppressLocalResults && !isPracticeMode && !isDuelMode) {
+      onCompleteBoardMiniGame(resolved);
+      return;
+    }
     sound.playFanfare();
     setStep('results');
   };

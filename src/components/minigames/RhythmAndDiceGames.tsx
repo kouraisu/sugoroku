@@ -7,6 +7,7 @@ import {
   chooseCpuBalloonAction,
   createBalloonPumpState,
   getBalloonFinalScores,
+  shuffleTurnOrder,
 } from '../../game/rules';
 import { sound } from '../../game/sound';
 import { CpuDifficulty, PlayerState } from '../../game/types';
@@ -620,13 +621,15 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
   onFinishAll,
 }) => {
   const liveSync = useLiveSync();
-  const [gameState, setGameState] = useState<BalloonPumpGameState>(() =>
-    createBalloonPumpState(
-      participants,
+  const [gameState, setGameState] = useState<BalloonPumpGameState>(() => {
+    const orderRng = liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 1107) : Math.random;
+    const shuffledParticipants = shuffleTurnOrder(participants, orderRng);
+    return createBalloonPumpState(
+      shuffledParticipants,
       undefined,
       liveSync.isOnlineLive ? createSeededRng(liveSync.roundSeed + 1108) : Math.random,
-    ),
-  );
+    );
+  });
   const [cpuSpeed, setCpuSpeed] = useState<1 | 2 | 4>(1);
   const stateRef = useRef<BalloonPumpGameState>(gameState);
   stateRef.current = gameState;
@@ -789,7 +792,7 @@ export const BalloonPumpGame: React.FC<BalloonPumpGameProps> = ({
         </span>
         <span className="text-center text-[#1F2421] truncate">{gameState.statusText}</span>
         <span className="shrink-0 text-[#2E7D5B]">
-          参加: <span className="font-num">{gameState.participants.length}</span>人
+          ランダム順 · <span className="font-num">{gameState.participants.length}</span>人
         </span>
       </div>
 

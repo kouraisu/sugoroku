@@ -10,6 +10,7 @@ import {
   chooseCpuDuelSetup,
   chooseCpuPreRollItem,
   chooseCpuShopAction,
+  computeTurnOrderFromRolls,
   createBalloonPumpState,
   createInitialPlayers,
   findBoardPath,
@@ -29,6 +30,7 @@ import {
   resolveDuelOutcome,
   resolveMiniGameRewards,
   rollDiceForPlayer,
+  shuffleTurnOrder,
   simulateCpuMiniGameScore,
 } from './rules';
 
@@ -478,4 +480,65 @@ test('every stage has exactly one mandatory passing-stop shop on the main route 
     assert.equal(resumed.awaitingMandatoryShop, false);
     assert.notEqual(resumed.landedTileId, shopTile.id);
   }
+});
+
+test('shuffleTurnOrder preserves all participants and is deterministic with seeded rng', () => {
+  const players = createInitialPlayers([
+    { name: 'P1', characterId: 'kitsune', isCpu: false },
+    { name: 'P2', characterId: 'tanuki', isCpu: false },
+    { name: 'P3', characterId: 'kappa', isCpu: true },
+    { name: 'P4', characterId: 'maneki', isCpu: true },
+  ]);
+
+  const makeRng = (seed: number) => {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  const orderA = shuffleTurnOrder(players, makeRng(12345));
+  const orderB = shuffleTurnOrder(players, makeRng(12345));
+  assert.deepEqual(
+    orderA.map((p) => p.name),
+    orderB.map((p) => p.name),
+  );
+  assert.deepEqual(
+    [...orderA.map((p) => p.name)].sort(),
+    ['P1', 'P2', 'P3', 'P4'],
+  );
+  // Original array must not be mutated
+  assert.deepEqual(
+    players.map((p) => p.name),
+    ['P1', 'P2', 'P3', 'P4'],
+  );
+});
+
+test('computeTurnOrderFromRolls sorts highest die first, re-indexes ids, and breaks ties deterministically', () => {
+  const players = createInitialPlayers([
+    { name: 'A', characterId: 'kitsune', isCpu: false },
+    { name: 'B', characterId: 'tanuki', isCpu: false },
+    { name: 'C', characterId: 'kappa', isCpu: true },
+    { name: 'D', characterId: 'maneki', isCpu: true },
+  ]);
+
+  const rolls = { 0: 2, 1: 6, 2: 4, 3: 4 };
+  const res1 = computeTurnOrderFromRolls(players, rolls, 777);
+  const res2 = computeTurnOrderFromRolls(players, rolls, 777);
+
+  assert.equal(res1.orderedPlayers[0].name, 'B'); // rolled 6
+  assert.equal(res1.orderedPlayers[3].name, 'A'); // rolled 2
+  assert.deepEqual(
+    res1.orderedPlayers.map((p) => p.id),
+    [0, 1, 2, 3],
+  );
+  assert.deepEqual(
+    res1.orderedPlayers.map((p) => p.name),
+    res2.orderedPlayers.map((p) => p.name),
+  );
+  assert.equal(res1.rankByOriginalId[1], 1);
+  assert.equal(res1.rankByOriginalId[0], 4);
 });

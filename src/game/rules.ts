@@ -40,6 +40,45 @@ export function rollDie(rng: () => number = Math.random): number {
   return Math.floor(rng() * 6) + 1;
 }
 
+/** Fisher-Yates shuffle returning a new array (deterministic when seeded RNG is supplied). */
+export function shuffleTurnOrder<T>(items: readonly T[], rng: () => number = Math.random): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Sorts players descending by opening dice roll (6 -> 1) and breaks ties deterministically
+ * using each seat's index hash with tieSeed so every online client agrees on the exact turn order.
+ * Re-indexes `.id` to match the new 0..N-1 turn order slot while preserving all other fields.
+ */
+export function computeTurnOrderFromRolls<T extends PlayerState>(
+  players: readonly T[],
+  rollsBySeatId: Record<number, number>,
+  tieSeed = 0,
+): { orderedPlayers: T[]; rankByOriginalId: Record<number, number> } {
+  const scored = players.map((p, idx) => {
+    const rawRoll = rollsBySeatId[p.id] ?? 1;
+    const clampedRoll = Math.max(1, Math.min(6, Math.round(rawRoll)));
+    // Deterministic pseudo-random tiebreaker in [0, 997)
+    const tieKey = ((idx + 1) * 2654435761 ^ (tieSeed * 1597334677)) >>> 0;
+    return { player: p, originalId: p.id, roll: clampedRoll, tieKey };
+  });
+
+  scored.sort((a, b) => b.roll - a.roll || a.tieKey - b.tieKey);
+
+  const rankByOriginalId: Record<number, number> = {};
+  const orderedPlayers = scored.map((entry, newIdx) => {
+    rankByOriginalId[entry.originalId] = newIdx + 1;
+    return { ...entry.player, id: newIdx };
+  });
+
+  return { orderedPlayers, rankByOriginalId };
+}
+
 export function rollDiceForPlayer(
   player: PlayerState,
   rng: () => number = Math.random,
