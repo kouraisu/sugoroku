@@ -10,6 +10,7 @@ import {
   createDiceMaterials,
   createWoodBoardTexture,
 } from '../../../three/textures';
+import { createInputRateGate, DEFAULT_MASH_COOLDOWN_MS } from '../inputFairness';
 import { MiniGame3DStage, useMiniGameSfx } from '../MiniGame3DStage';
 import {
   addBuntingBanner,
@@ -61,9 +62,11 @@ export const SharedMochiMashGame: React.FC<SharedMiniGameProps> = ({
   const finishedRef = useRef(false);
   const finishRef = useRef(onFinishAll);
   finishRef.current = onFinishAll;
+  const mashGateRef = useRef(createInputRateGate(DEFAULT_MASH_COOLDOWN_MS));
 
   const strikeHuman = () => {
     if (humanPlayerId === null || finishedRef.current) return;
+    if (!mashGateRef.current.allow()) return;
     animsRef.current[humanPlayerId] = 1.0;
     myHitsRef.current += 1;
     const hitBomb = bombRef.current;

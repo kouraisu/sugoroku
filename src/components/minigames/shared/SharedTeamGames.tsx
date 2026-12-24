@@ -8,7 +8,9 @@ import {
   createDarumaFaceTexture,
   createWoodBoardTexture,
 } from '../../../three/textures';
+import { createInputRateGate, DEFAULT_MASH_COOLDOWN_MS } from '../inputFairness';
 import { MiniGame3DStage, useMiniGameSfx } from '../MiniGame3DStage';
+import { MobileDPad } from '../MobileTouchControls';
 import {
   addBuntingBanner,
   addFestivalLighting,
@@ -164,6 +166,7 @@ export const TeamTugWarGame: React.FC<SharedMiniGameProps> = ({
   const finishedRef = useRef(false);
   const finishRef = useRef(onFinishAll);
   finishRef.current = onFinishAll;
+  const mashGateRef = useRef(createInputRateGate(DEFAULT_MASH_COOLDOWN_MS));
 
   const PULL_POWER = liveSync.isOnlineLive ? 6.0 : 7.5;
 
@@ -174,6 +177,7 @@ export const TeamTugWarGame: React.FC<SharedMiniGameProps> = ({
 
   const pullHuman = () => {
     if (humanPlayerId === null || finishedRef.current || !teams.humanTeam) return;
+    if (!mashGateRef.current.allow()) return;
     const dir = teams.humanTeam === 'A' ? -1 : 1;
     myPullsRef.current += 1;
     ropeRef.current = Math.max(-100, Math.min(100, ropeRef.current + dir * PULL_POWER));
@@ -863,10 +867,6 @@ export const TeamCoinScrambleGame: React.FC<SharedMiniGameProps> = ({
     };
   }, []);
 
-  const setPad = (x: number, z: number) => {
-    moveRef.current = { x, z };
-  };
-
   return (
     <div className="flex flex-col items-center gap-2 w-full">
       <TeamVersusHeader
@@ -1153,45 +1153,8 @@ export const TeamCoinScrambleGame: React.FC<SharedMiniGameProps> = ({
       />
 
       {humanPlayerId !== null && (
-        <div className={`grid grid-cols-3 gap-1.5 w-full max-w-[240px] touch-none select-none ${isMobileMode ? 'scale-105 my-1' : ''}`}>
-          <div />
-          <button
-            type="button"
-            onPointerDown={() => setPad(0, -1)}
-            onPointerUp={() => setPad(0, 0)}
-            onPointerLeave={() => setPad(0, 0)}
-            className="rounded-lg border-2 border-[#1F2421] bg-white py-2.5 text-sm font-black shadow-sm active:bg-[#FEF08A] touch-none"
-          >
-            ▲
-          </button>
-          <div />
-          <button
-            type="button"
-            onPointerDown={() => setPad(-1, 0)}
-            onPointerUp={() => setPad(0, 0)}
-            onPointerLeave={() => setPad(0, 0)}
-            className="rounded-lg border-2 border-[#1F2421] bg-white py-2.5 text-sm font-black shadow-sm active:bg-[#FEF08A] touch-none"
-          >
-            ◀
-          </button>
-          <button
-            type="button"
-            onPointerDown={() => setPad(0, 1)}
-            onPointerUp={() => setPad(0, 0)}
-            onPointerLeave={() => setPad(0, 0)}
-            className="rounded-lg border-2 border-[#1F2421] bg-white py-2.5 text-sm font-black shadow-sm active:bg-[#FEF08A] touch-none"
-          >
-            ▼
-          </button>
-          <button
-            type="button"
-            onPointerDown={() => setPad(1, 0)}
-            onPointerUp={() => setPad(0, 0)}
-            onPointerLeave={() => setPad(0, 0)}
-            className="rounded-lg border-2 border-[#1F2421] bg-white py-2.5 text-sm font-black shadow-sm active:bg-[#FEF08A] touch-none"
-          >
-            ▶
-          </button>
+        <div className="flex justify-center pt-1">
+          <MobileDPad keysRef={keysRef} fourWay label="移動パッド" />
         </div>
       )}
     </div>
@@ -2229,14 +2192,7 @@ export const BossSpotlightHuntGame: React.FC<SharedMiniGameProps> = ({
 
       {humanPlayerId !== null && (
         <div className="flex items-center justify-center gap-4 w-full touch-none select-none">
-          <div className="grid grid-cols-3 gap-1 w-[165px]">
-            <div />
-            <button type="button" onPointerDown={() => (moveRef.current = { x: 0, z: -1 })} onPointerUp={() => (moveRef.current = { x: 0, z: 0 })} onPointerLeave={() => (moveRef.current = { x: 0, z: 0 })} className="rounded-lg border-2 border-[#1F2421] bg-white py-2 text-xs font-black touch-none">▲</button>
-            <div />
-            <button type="button" onPointerDown={() => (moveRef.current = { x: -1, z: 0 })} onPointerUp={() => (moveRef.current = { x: 0, z: 0 })} onPointerLeave={() => (moveRef.current = { x: 0, z: 0 })} className="rounded-lg border-2 border-[#1F2421] bg-white py-2 text-xs font-black touch-none">◀</button>
-            <button type="button" onPointerDown={() => (moveRef.current = { x: 0, z: 1 })} onPointerUp={() => (moveRef.current = { x: 0, z: 0 })} onPointerLeave={() => (moveRef.current = { x: 0, z: 0 })} className="rounded-lg border-2 border-[#1F2421] bg-white py-2 text-xs font-black touch-none">▼</button>
-            <button type="button" onPointerDown={() => (moveRef.current = { x: 1, z: 0 })} onPointerUp={() => (moveRef.current = { x: 0, z: 0 })} onPointerLeave={() => (moveRef.current = { x: 0, z: 0 })} className="rounded-lg border-2 border-[#1F2421] bg-white py-2 text-xs font-black touch-none">▶</button>
-          </div>
+          <MobileDPad keysRef={keysRef} fourWay label="移動パッド" />
           {isHumanHunter && (
             <button
               type="button"

@@ -8,6 +8,7 @@ import {
   createWoodBoardTexture,
 } from '../../three/textures';
 import { useControlMode } from '../../game/controlMode';
+import { makeInstantButtonHandlers, moveToward2D } from './inputFairness';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 import { MobileDPad } from './MobileTouchControls';
@@ -80,6 +81,7 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
   };
   const setLaneRef = useRef(setLane);
   setLaneRef.current = setLane;
+  const laneBtnPointerRef = useRef(-Infinity);
 
   useEffect(() => {
     if (isCpuControlled) return;
@@ -409,8 +411,8 @@ export const TorokkoLuckGame: React.FC<MiniGamePlayProps> = ({
               key={label}
               type="button"
               disabled={isCpuControlled || crashed}
-              onClick={() => setLane(idx)}
-              className={`rounded-xl border-2 py-2.5 px-2 text-center font-black transition-all ${
+              {...makeInstantButtonHandlers(() => setLane(idx), laneBtnPointerRef, isCpuControlled || crashed)}
+              className={`rounded-xl border-2 py-2.5 px-2 text-center font-black transition-all touch-none select-none ${
                 isSel
                   ? crashed
                     ? 'border-[#EF4444] bg-[#FEF2F2] text-[#991B1B] ring-4 ring-[#EF4444]/40'
@@ -678,14 +680,16 @@ export const BallDodgeGame: React.FC<MiniGamePlayProps> = ({
                   mvX = (ix / len) * 5.0 * dt;
                   mvZ = (iz / len) * 5.0 * dt;
                 } else if (pointerTargetRef.current) {
-                  const dx = pointerTargetRef.current.x - p.x;
-                  const dz = pointerTargetRef.current.z - p.z;
-                  const dist = Math.hypot(dx, dz);
-                  if (dist > 0.08) {
-                    const step = Math.min(dist, 5.2 * dt);
-                    mvX = (dx / dist) * step;
-                    mvZ = (dz / dist) * step;
-                  }
+                  const next = moveToward2D(
+                    p.x,
+                    p.z,
+                    pointerTargetRef.current.x,
+                    pointerTargetRef.current.z,
+                    5.0,
+                    dt,
+                  );
+                  mvX = next.x - p.x;
+                  mvZ = next.y - p.z;
                 }
               }
 
@@ -825,6 +829,8 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
   );
 
   const aimRef = useRef({ x: 0, y: 1.5 });
+  const pointerTargetRef = useRef<{ x: number; y: number } | null>(null);
+  const queuedShotTimerRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
   const scoreRef = useRef(0);
   const fireRequestedRef = useRef(false);
@@ -837,6 +843,8 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
         e.preventDefault();
+        pointerTargetRef.current = null;
+        queuedShotTimerRef.current = 0;
         keysRef.current.add(e.code);
       } else if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -1215,11 +1223,22 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
           return {
             onPointerMove: (ndcX, ndcY) => {
               if (isCpuControlled) return;
-              aimRef.current.x = THREE.MathUtils.clamp(ndcX * 4.9, -4.4, 4.4);
-              aimRef.current.y = THREE.MathUtils.clamp(1.6 + ndcY * 2.1, 0.5, 3.4);
+              pointerTargetRef.current = {
+                x: THREE.MathUtils.clamp(ndcX * 4.9, -4.4, 4.4),
+                y: THREE.MathUtils.clamp(1.6 + ndcY * 2.1, 0.5, 3.4),
+              };
             },
-            onPointerDown: () => {
-              if (!isCpuControlled) fireRequestedRef.current = true;
+            onPointerDown: (ndcX, ndcY) => {
+              if (isCpuControlled) return;
+              const tx = THREE.MathUtils.clamp(ndcX * 4.9, -4.4, 4.4);
+              const ty = THREE.MathUtils.clamp(1.6 + ndcY * 2.1, 0.5, 3.4);
+              pointerTargetRef.current = { x: tx, y: ty };
+              if (Math.hypot(tx - aimRef.current.x, ty - aimRef.current.y) <= 0.45) {
+                fireRequestedRef.current = true;
+                queuedShotTimerRef.current = 0;
+              } else {
+                queuedShotTimerRef.current = 0.45;
+              }
             },
             onFrame: (dt, elapsed) => {
               if (finishedRef.current) return;
@@ -1284,12 +1303,42 @@ export const FestivalShootGame: React.FC<MiniGamePlayProps> = ({
                   if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) dx += 1;
                   if (keysRef.current.has('ArrowUp') || keysRef.current.has('KeyW')) dy += 1;
                   if (keysRef.current.has('ArrowDown') || keysRef.current.has('KeyS')) dy -= 1;
+                  const SHOOT_AIM_SPEED = 8.2;
                   if (dx !== 0 || dy !== 0) {
-                    aimRef.current.x = THREE.MathUtils.clamp(aimRef.current.x + dx * 6.4 * dt, -4.4, 4.4);
-                    aimRef.current.y = THREE.MathUtils.clamp(aimRef.current.y + dy * 5.2 * dt, 0.5, 3.4);
+                    pointerTargetRef.current = null;
+                    const len = Math.hypot(dx, dy);
+                    aimRef.current.x = THREE.MathUtils.clamp(
+                      aimRef.current.x + (dx / len) * SHOOT_AIM_SPEED * dt,
+                      -4.4,
+                      4.4,
+                    );
+                    aimRef.current.y = THREE.MathUtils.clamp(
+                      aimRef.current.y + (dy / len) * SHOOT_AIM_SPEED * dt,
+                      0.5,
+                      3.4,
+                    );
+                  } else if (pointerTargetRef.current) {
+                    const next = moveToward2D(
+                      aimRef.current.x,
+                      aimRef.current.y,
+                      pointerTargetRef.current.x,
+                      pointerTargetRef.current.y,
+                      SHOOT_AIM_SPEED,
+                      dt,
+                    );
+                    aimRef.current.x = next.x;
+                    aimRef.current.y = next.y;
+                    if (queuedShotTimerRef.current > 0 && next.distRemaining <= 0.45) {
+                      queuedShotTimerRef.current = 0;
+                      fireRequestedRef.current = true;
+                    }
+                  }
+                  if (queuedShotTimerRef.current > 0) {
+                    queuedShotTimerRef.current = Math.max(0, queuedShotTimerRef.current - dt);
                   }
                   if (fireRequestedRef.current) {
                     fireRequestedRef.current = false;
+                    queuedShotTimerRef.current = 0;
                     fireShot();
                   }
                 }

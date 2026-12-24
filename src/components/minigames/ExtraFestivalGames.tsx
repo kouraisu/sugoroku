@@ -4,6 +4,7 @@ import { CHARACTERS, CHARACTER_ORDER } from '../../game/boardData';
 import { createCharacterPawnGroup } from '../../three/models';
 import { createContactShadowTexture, createWoodBoardTexture } from '../../three/textures';
 import { useControlMode } from '../../game/controlMode';
+import { makeInstantButtonHandlers, moveToward2D } from './inputFairness';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 import { MobileDPad } from './MobileTouchControls';
@@ -36,6 +37,7 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
   const finishedRef = useRef(false);
   const finishRef = useRef(onFinish);
   finishRef.current = onFinish;
+  const lastJumpBtnPointerRef = useRef(-Infinity);
 
   useEffect(() => {
     if (isCpuControlled) return;
@@ -298,10 +300,14 @@ export const RopeJumpGame: React.FC<MiniGamePlayProps> = ({
         <button
           type="button"
           disabled={isCpuControlled}
-          onClick={() => {
-            if (!isCpuControlled) jumpReqRef.current = true;
-          }}
-          className={`rounded-xl bg-[#0284C7] font-black text-white shadow hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer touch-none ${
+          {...makeInstantButtonHandlers(
+            () => {
+              if (!isCpuControlled) jumpReqRef.current = true;
+            },
+            lastJumpBtnPointerRef,
+            isCpuControlled,
+          )}
+          className={`rounded-xl bg-[#0284C7] font-black text-white shadow hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer touch-none select-none ${
             isMobileMode ? 'px-8 py-4 text-base' : 'px-6 py-2.5 text-sm'
           }`}
         >
@@ -353,6 +359,8 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
   );
 
   const aimRef = useRef({ x: 0, z: 0 });
+  const pointerTargetRef = useRef<{ x: number; z: number } | null>(null);
+  const queuedScoopTimerRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
   const scoopReqRef = useRef(false);
   const scoreRef = useRef(0);
@@ -366,6 +374,8 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
         e.preventDefault();
+        pointerTargetRef.current = null;
+        queuedScoopTimerRef.current = 0;
         keysRef.current.add(e.code);
       } else if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -592,12 +602,27 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
               pointer.set(ndcX, ndcY);
               raycaster.setFromCamera(pointer, cam);
               if (raycaster.ray.intersectPlane(rayPlane, hitPt)) {
-                aimRef.current.x = THREE.MathUtils.clamp(hitPt.x, -BASIN_HALF_X, BASIN_HALF_X);
-                aimRef.current.z = THREE.MathUtils.clamp(hitPt.z, -BASIN_HALF_Z, BASIN_HALF_Z);
+                pointerTargetRef.current = {
+                  x: THREE.MathUtils.clamp(hitPt.x, -BASIN_HALF_X, BASIN_HALF_X),
+                  z: THREE.MathUtils.clamp(hitPt.z, -BASIN_HALF_Z, BASIN_HALF_Z),
+                };
               }
             },
-            onPointerDown: () => {
-              if (!isCpuControlled) scoopReqRef.current = true;
+            onPointerDown: (ndcX, ndcY, cam) => {
+              if (isCpuControlled) return;
+              pointer.set(ndcX, ndcY);
+              raycaster.setFromCamera(pointer, cam);
+              if (raycaster.ray.intersectPlane(rayPlane, hitPt)) {
+                const tx = THREE.MathUtils.clamp(hitPt.x, -BASIN_HALF_X, BASIN_HALF_X);
+                const tz = THREE.MathUtils.clamp(hitPt.z, -BASIN_HALF_Z, BASIN_HALF_Z);
+                pointerTargetRef.current = { x: tx, z: tz };
+                if (Math.hypot(tx - aimRef.current.x, tz - aimRef.current.z) <= 0.45) {
+                  scoopReqRef.current = true;
+                  queuedScoopTimerRef.current = 0;
+                } else {
+                  queuedScoopTimerRef.current = 0.45;
+                }
+              }
             },
             onFrame: (dt, elapsed) => {
               if (finishedRef.current) return;
@@ -646,13 +671,42 @@ export const GoldfishScoopGame: React.FC<MiniGamePlayProps> = ({
                 if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) ix += 1;
                 if (keysRef.current.has('ArrowUp') || keysRef.current.has('KeyW')) iz -= 1;
                 if (keysRef.current.has('ArrowDown') || keysRef.current.has('KeyS')) iz += 1;
+                const POI_MOVE_SPEED = 7.2;
                 if (ix !== 0 || iz !== 0) {
+                  pointerTargetRef.current = null;
                   const len = Math.hypot(ix, iz);
-                  aimRef.current.x = THREE.MathUtils.clamp(aimRef.current.x + (ix / len) * 5.2 * dt, -BASIN_HALF_X, BASIN_HALF_X);
-                  aimRef.current.z = THREE.MathUtils.clamp(aimRef.current.z + (iz / len) * 5.2 * dt, -BASIN_HALF_Z, BASIN_HALF_Z);
+                  aimRef.current.x = THREE.MathUtils.clamp(
+                    aimRef.current.x + (ix / len) * POI_MOVE_SPEED * dt,
+                    -BASIN_HALF_X,
+                    BASIN_HALF_X,
+                  );
+                  aimRef.current.z = THREE.MathUtils.clamp(
+                    aimRef.current.z + (iz / len) * POI_MOVE_SPEED * dt,
+                    -BASIN_HALF_Z,
+                    BASIN_HALF_Z,
+                  );
+                } else if (pointerTargetRef.current) {
+                  const next = moveToward2D(
+                    aimRef.current.x,
+                    aimRef.current.z,
+                    pointerTargetRef.current.x,
+                    pointerTargetRef.current.z,
+                    POI_MOVE_SPEED,
+                    dt,
+                  );
+                  aimRef.current.x = next.x;
+                  aimRef.current.z = next.y;
+                  if (queuedScoopTimerRef.current > 0 && next.distRemaining <= 0.45) {
+                    queuedScoopTimerRef.current = 0;
+                    scoopReqRef.current = true;
+                  }
+                }
+                if (queuedScoopTimerRef.current > 0) {
+                  queuedScoopTimerRef.current = Math.max(0, queuedScoopTimerRef.current - dt);
                 }
                 if (scoopReqRef.current) {
                   scoopReqRef.current = false;
+                  queuedScoopTimerRef.current = 0;
                   performScoop();
                 }
               }

@@ -9,6 +9,7 @@ import {
   createWoodBoardTexture,
 } from '../../three/textures';
 import { useControlMode } from '../../game/controlMode';
+import { createInputRateGate, DEFAULT_MASH_COOLDOWN_MS, makeInstantButtonHandlers } from './inputFairness';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 
 export interface MiniGamePlayProps {
@@ -49,9 +50,12 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
   const finishRef = useRef(onFinish);
   finishRef.current = onFinish;
   const strikeRef = useRef<() => void>(() => {});
+  const mashGateRef = useRef(createInputRateGate(DEFAULT_MASH_COOLDOWN_MS));
+  const lastBtnPointerRef = useRef(-Infinity);
 
   const strike = () => {
     if (finishedRef.current) return;
+    if (!isCpuControlled && !mashGateRef.current.allow()) return;
     hammerAnimRef.current = 1.0;
 
     if (bombRef.current) {
@@ -313,8 +317,8 @@ export const MochiMashGame: React.FC<MiniGamePlayProps> = ({
         type="button"
         data-testid="mochi-hit-btn"
         disabled={isCpuControlled}
-        onClick={strike}
-        className={`w-full max-w-md rounded-xl border-2 ${isMobileMode ? 'py-4 text-lg' : 'py-3 text-base'} font-display font-black shadow-sm transition-transform touch-none ${
+        {...makeInstantButtonHandlers(strike, lastBtnPointerRef, isCpuControlled)}
+        className={`w-full max-w-md rounded-xl border-2 ${isMobileMode ? 'py-4 text-lg' : 'py-3 text-base'} font-display font-black shadow-sm transition-transform touch-none select-none ${
           cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : 'active:scale-95'
         } ${
           bombActive
@@ -358,6 +362,7 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
   const finishRef = useRef(onFinish);
   finishRef.current = onFinish;
   const finishTimerRef = useRef<number | null>(null);
+  const lastBtnPointerRef = useRef(-Infinity);
 
   const cpuStopTargetRef = useRef<number>((() => {
     const sign = Math.random() < 0.5 ? -1 : 1;
@@ -572,8 +577,8 @@ export const TimeStopGame: React.FC<MiniGamePlayProps> = ({
       <button
         type="button"
         disabled={isCpuControlled || stoppedTime !== null}
-        onClick={handleStop}
-        className={`w-64 rounded-xl ${isMobileMode ? 'py-4' : 'py-3.5'} font-display text-lg font-black text-white shadow-sm disabled:opacity-65 touch-none ${
+        {...makeInstantButtonHandlers(handleStop, lastBtnPointerRef, isCpuControlled || stoppedTime !== null)}
+        className={`w-64 rounded-xl ${isMobileMode ? 'py-4' : 'py-3.5'} font-display text-lg font-black text-white shadow-sm disabled:opacity-65 touch-none select-none ${
           stoppedTime !== null ? 'bg-[#2E7D5B]' : 'bg-[#D9381E] hover:bg-[#C02E16]'
         }`}
       >
@@ -616,6 +621,7 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
   finishRef.current = onFinish;
   const hitBlockRef = useRef<() => void>(() => {});
   const finishTimerRef = useRef<number | null>(null);
+  const lastBtnPointerRef = useRef(-Infinity);
 
   const hitEventsRef = useRef<{ roundIdx: number; success: boolean } | null>(null);
   const wobbleRef = useRef(0);
@@ -881,8 +887,8 @@ export const DarumaDropGame: React.FC<MiniGamePlayProps> = ({
       <button
         type="button"
         disabled={isCpuControlled}
-        onClick={hitBlock}
-        className={`w-60 rounded-xl bg-[#1F2421] ${isMobileMode ? 'py-4 text-lg' : 'py-3 text-base'} font-display font-black text-white hover:bg-[#343B37] transition-transform touch-none ${
+        {...makeInstantButtonHandlers(hitBlock, lastBtnPointerRef, isCpuControlled)}
+        className={`w-60 rounded-xl bg-[#1F2421] ${isMobileMode ? 'py-4 text-lg' : 'py-3 text-base'} font-display font-black text-white hover:bg-[#343B37] transition-transform touch-none select-none ${
           cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : ''
         }`}
       >

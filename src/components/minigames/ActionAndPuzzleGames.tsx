@@ -9,6 +9,7 @@ import {
   createWoodBoardTexture,
 } from '../../three/textures';
 import { useControlMode } from '../../game/controlMode';
+import { makeInstantButtonHandlers, moveToward1D } from './inputFairness';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 import { MobileDPad } from './MobileTouchControls';
@@ -35,6 +36,7 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(12.0);
   const basketXRef = useRef(0); // -4.4 .. 4.4
+  const pointerTargetXRef = useRef<number | null>(null);
   const scoreRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
   const finishedRef = useRef(false);
@@ -48,6 +50,7 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) {
         e.preventDefault();
+        pointerTargetXRef.current = null;
         keysRef.current.add(e.code);
       }
     };
@@ -187,7 +190,7 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
           return {
             onPointerMove: (ndcX) => {
               if (!isCpuControlled) {
-                basketXRef.current = Math.max(-4.3, Math.min(4.3, ndcX * 4.8));
+                pointerTargetXRef.current = Math.max(-4.3, Math.min(4.3, ndcX * 4.8));
               }
             },
             onFrame: (dt, elapsed) => {
@@ -242,7 +245,13 @@ export const KobanCatchGame: React.FC<MiniGamePlayProps> = ({
                 if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) dir -= 1;
                 if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) dir += 1;
                 if (dir !== 0) {
+                  pointerTargetXRef.current = null;
                   basketXRef.current = Math.max(-4.3, Math.min(4.3, basketXRef.current + dir * 7.2 * dt));
+                } else if (pointerTargetXRef.current !== null) {
+                  basketXRef.current = Math.max(
+                    -4.3,
+                    Math.min(4.3, moveToward1D(basketXRef.current, pointerTargetXRef.current, 7.2, dt)),
+                  );
                 }
               }
 
@@ -358,6 +367,7 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
   const cpuReactRef = useRef(0.32);
   const cpuFoulAtRef = useRef<number | null>(null);
   const handleDrawRef = useRef<() => void>(() => {});
+  const lastBtnPointerRef = useRef(-Infinity);
 
   const setupRoundState = (nextRound: number) => {
     roundRef.current = nextRound;
@@ -576,8 +586,8 @@ export const QuickDrawGame: React.FC<MiniGamePlayProps> = ({
       <button
         type="button"
         disabled={isCpuControlled}
-        onClick={handleDraw}
-        className={`w-64 rounded-xl ${isMobileMode ? 'py-4' : 'py-3.5'} font-display text-lg font-black shadow-sm transition-all touch-none ${
+        {...makeInstantButtonHandlers(handleDraw, lastBtnPointerRef, isCpuControlled)}
+        className={`w-64 rounded-xl ${isMobileMode ? 'py-4' : 'py-3.5'} font-display text-lg font-black shadow-sm transition-all touch-none select-none ${
           cpuFlash ? 'scale-95 ring-4 ring-[#FACC15]' : ''
         } ${
           stage === 'ready'

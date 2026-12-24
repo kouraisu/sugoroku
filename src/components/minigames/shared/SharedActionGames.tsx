@@ -9,6 +9,7 @@ import {
   createStoneWallTexture,
   createWoodBoardTexture,
 } from '../../../three/textures';
+import { makeInstantButtonHandlers, moveToward1D, moveToward2D } from '../inputFairness';
 import { MiniGame3DStage, useMiniGameSfx } from '../MiniGame3DStage';
 import { MobileDPad } from '../MobileTouchControls';
 import { SharedScoreStrip } from './SharedScoreStrip';
@@ -608,6 +609,7 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
   const finishedRef = useRef(false);
   const finishRef = useRef(onFinishAll);
   finishRef.current = onFinishAll;
+  const lastPcWhackBtnRef = useRef(-Infinity);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1170,10 +1172,10 @@ export const SharedWhackTanukiGame: React.FC<SharedMiniGameProps> = ({
             <button
               type="button"
               data-testid="shared-whack-btn"
-              onClick={() => {
+              {...makeInstantButtonHandlers(() => {
                 swingReqRef.current = true;
-              }}
-              className="rounded-xl bg-[#D9381E] px-6 py-2.5 font-display text-sm font-black text-white shadow hover:bg-[#B91C1C] cursor-pointer"
+              }, lastPcWhackBtnRef)}
+              className="rounded-xl bg-[#D9381E] px-6 py-2.5 font-display text-sm font-black text-white shadow hover:bg-[#B91C1C] cursor-pointer touch-none select-none"
             >
               叩く！(Space)
             </button>
@@ -1740,9 +1742,14 @@ export const SharedKobanCatchGame: React.FC<SharedMiniGameProps> = ({
                   if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) dir -= 1;
                   if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) dir += 1;
                   if (dir !== 0) {
+                    pointerXRef.current = null;
                     r.x = THREE.MathUtils.clamp(r.x + dir * 7.4 * dt, -4.6, 4.6);
                   } else if (pointerXRef.current !== null) {
-                    r.x = THREE.MathUtils.lerp(r.x, pointerXRef.current, 1 - Math.exp(-14 * dt));
+                    r.x = THREE.MathUtils.clamp(
+                      moveToward1D(r.x, pointerXRef.current, 7.4, dt),
+                      -4.6,
+                      4.6,
+                    );
                   }
                 } else {
                   const rIdx = runners.indexOf(r);
@@ -2063,13 +2070,16 @@ export const SharedBallDodgeGame: React.FC<SharedMiniGameProps> = ({
                     r.x += (ix / len) * 5.4 * dt;
                     r.z += (iz / len) * 5.4 * dt;
                   } else if (pointerTargetRef.current) {
-                    const dx = pointerTargetRef.current.x - r.x;
-                    const dz = pointerTargetRef.current.z - r.z;
-                    const d = Math.hypot(dx, dz);
-                    if (d > 0.1) {
-                      r.x += (dx / d) * Math.min(d, 5.4 * dt);
-                      r.z += (dz / d) * Math.min(d, 5.4 * dt);
-                    }
+                    const next = moveToward2D(
+                      r.x,
+                      r.z,
+                      pointerTargetRef.current.x,
+                      pointerTargetRef.current.z,
+                      5.4,
+                      dt,
+                    );
+                    r.x = next.x;
+                    r.z = next.y;
                   }
                 } else {
                   const rIdx = runners.indexOf(r);

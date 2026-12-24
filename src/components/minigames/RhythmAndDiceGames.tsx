@@ -15,6 +15,7 @@ import { getDiceEulerForValue } from '../../three/boardLayout';
 import { createCharacterPawnGroup, createDiceAssembly } from '../../three/models';
 import { createContactShadowTexture, createDiceMaterials } from '../../three/textures';
 import { useControlMode } from '../../game/controlMode';
+import { makeInstantButtonHandlers } from './inputFairness';
 import { MiniGamePlayProps } from './MochiAndTimingGames';
 import { MiniGame3DStage, useMiniGameSfx } from './MiniGame3DStage';
 import {
@@ -331,6 +332,8 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
   const finishRef = useRef(onFinish);
   finishRef.current = onFinish;
   const hitDrumRef = useRef<(kind: 'don' | 'ka') => void>(() => {});
+  const lastDonPointerRef = useRef(-Infinity);
+  const lastKaPointerRef = useRef(-Infinity);
 
   const hitDrum = (kind: 'don' | 'ka') => {
     if (finishedRef.current) return;
@@ -565,15 +568,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
           type="button"
           data-testid="taiko-don-btn"
           disabled={isCpuControlled}
-          onPointerDown={(e) => {
-            if (isMobileMode && !isCpuControlled) {
-              e.preventDefault();
-              hitDrum('don');
-            }
-          }}
-          onClick={() => {
-            if (!isMobileMode) hitDrum('don');
-          }}
+          {...makeInstantButtonHandlers(() => hitDrum('don'), lastDonPointerRef, isCpuControlled)}
           className={`rounded-xl bg-[#D9381E] font-display font-black text-white shadow hover:bg-[#C02E16] transition-transform touch-none select-none ${
             isMobileMode ? 'py-5 text-xl' : 'py-3.5 text-lg'
           } ${
@@ -586,15 +581,7 @@ export const TaikoRhythmGame: React.FC<MiniGamePlayProps> = ({
           type="button"
           data-testid="taiko-ka-btn"
           disabled={isCpuControlled}
-          onPointerDown={(e) => {
-            if (isMobileMode && !isCpuControlled) {
-              e.preventDefault();
-              hitDrum('ka');
-            }
-          }}
-          onClick={() => {
-            if (!isMobileMode) hitDrum('ka');
-          }}
+          {...makeInstantButtonHandlers(() => hitDrum('ka'), lastKaPointerRef, isCpuControlled)}
           className={`rounded-xl bg-[#1D4E89] font-display font-black text-white shadow hover:bg-[#163B68] transition-transform touch-none select-none ${
             isMobileMode ? 'py-5 text-xl' : 'py-3.5 text-lg'
           } ${
