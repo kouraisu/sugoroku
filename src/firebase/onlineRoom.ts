@@ -32,6 +32,15 @@ export interface OnlineSeatPlayer extends PlayerState {
   ownerUid: string; // Firebase UID for human online player, '' for CPU
 }
 
+export interface SyncedMiniGameResultEntry {
+  playerId: number;
+  score: number;
+  rank: number;
+  coinsEarned: number;
+  starEarned: number;
+  miniGameId: string;
+}
+
 export interface OnlineRoomData {
   roomId: string;
   hostId: string;
@@ -51,6 +60,7 @@ export interface OnlineRoomData {
   players: OnlineSeatPlayer[];
   pendingMiniGame: string;
   pendingRoundKey: string;
+  lastMiniGameResults?: SyncedMiniGameResultEntry[];
 }
 
 export interface RoomMemberData {
@@ -344,21 +354,22 @@ export function buildOnlineRoster(members: RoomMemberData[]): OnlineSeatPlayer[]
 export async function startOnlineMatch(roomId: string, members: RoomMemberData[]): Promise<void> {
   const path = `rooms/${roomId}`;
   const players = sanitizePlayersForFirestore(buildOnlineRoster(members));
-  const firstActive = players[0];
+  const orderRoundKey = `order_${Date.now()}`;
 
   try {
     await updateDoc(doc(db, 'rooms', roomId), {
       status: 'playing',
       players,
       currentPlayerIndex: 0,
-      activeUid: firstActive?.ownerUid ?? '',
+      activeUid: '',
       turnNumber: 1,
-      phase: 'ready',
+      phase: 'turn_order',
       diceValues: [1],
       diceBonus: 0,
-      statusMessage: `${firstActive?.name ?? 'プレイヤー1'} のターン！サイコロを振ろう！`,
+      statusMessage: '順番決めサイコロ！みんなで振って手番を決めよう！',
       pendingMiniGame: '',
-      pendingRoundKey: '',
+      pendingRoundKey: orderRoundKey,
+      lastMiniGameResults: [],
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -380,10 +391,22 @@ export async function syncRoomTurnState(
     statusMessage: string;
     pendingMiniGame: string;
     pendingRoundKey: string;
+    lastMiniGameResults?: SyncedMiniGameResultEntry[];
   },
 ): Promise<void> {
   const path = `rooms/${roomId}`;
   try {
+    const cleanResults = patch.lastMiniGameResults
+      ? patch.lastMiniGameResults.slice(0, 4).map((r) => ({
+          playerId: Math.min(3, Math.max(0, Math.round(r.playerId))),
+          score: Math.max(0, Math.min(2000, Math.round(r.score))),
+          rank: Math.min(4, Math.max(1, Math.round(r.rank))),
+          coinsEarned: Math.max(0, Math.min(200, Math.round(r.coinsEarned))),
+          starEarned: Math.max(0, Math.min(5, Math.round(r.starEarned))),
+          miniGameId: String(r.miniGameId ?? '').slice(0, 40),
+        }))
+      : undefined;
+
     await updateDoc(doc(db, 'rooms', roomId), {
       ...(patch.status ? { status: patch.status } : {}),
       players: sanitizePlayersForFirestore(patch.players),
@@ -396,6 +419,7 @@ export async function syncRoomTurnState(
       statusMessage: clampStr(patch.statusMessage, 160, ''),
       pendingMiniGame: patch.pendingMiniGame.slice(0, 40),
       pendingRoundKey: patch.pendingRoundKey.slice(0, 64),
+      ...(cleanResults !== undefined ? { lastMiniGameResults: cleanResults } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

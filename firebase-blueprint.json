@@ -64,7 +64,7 @@
         },
         "phase": {
           "type": "string",
-          "enum": ["ready", "rolling", "moving", "branch_choice", "tile_event", "shop", "minigame_intro", "minigame_play", "minigame_result", "duel_select"],
+          "enum": ["turn_order", "ready", "rolling", "moving", "branch_choice", "tile_event", "shop", "minigame_intro", "minigame_play", "minigame_result", "duel_select"],
           "description": "Current turn phase."
         },
         "diceValues": {
@@ -93,6 +93,10 @@
           "type": "string",
           "maxLength": 64,
           "description": "Unique round token for mini-game score submissions."
+        },
+        "lastMiniGameResults": {
+          "type": "array",
+          "description": "Final synchronized mini-game ranking for all seats (up to 4 entries)."
         },
         "createdAt": {
           "type": "string",

@@ -10,6 +10,7 @@ import {
   chooseCpuDuelSetup,
   chooseCpuPreRollItem,
   chooseCpuShopAction,
+  computeTurnOrderFromRolls,
   createBalloonPumpState,
   createInitialPlayers,
   findBoardPath,
@@ -29,6 +30,7 @@ import {
   resolveDuelOutcome,
   resolveMiniGameRewards,
   rollDiceForPlayer,
+  shuffleTurnOrder,
   simulateCpuMiniGameScore,
 } from './rules';
 
@@ -478,4 +480,47 @@ test('every stage has exactly one mandatory passing-stop shop on the main route 
     assert.equal(resumed.awaitingMandatoryShop, false);
     assert.notEqual(resumed.landedTileId, shopTile.id);
   }
+});
+
+test('shuffleTurnOrder returns deterministic permutation without mutating input', () => {
+  const input = [1, 2, 3, 4];
+  const makeRng = (seed: number) => {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  };
+  const a = shuffleTurnOrder(input, makeRng(42));
+  const b = shuffleTurnOrder(input, makeRng(42));
+  assert.deepEqual(input, [1, 2, 3, 4], 'original array must not be mutated');
+  assert.deepEqual(a, b, 'same seed must produce identical order');
+  assert.deepEqual([...a].sort((x, y) => x - y), [1, 2, 3, 4], 'must preserve all elements');
+});
+
+test('computeTurnOrderFromRolls sorts descending, breaks ties deterministically, and re-indexes ids', () => {
+  const players = createInitialPlayers([
+    { name: 'P1', characterId: 'kitsune', isCpu: false },
+    { name: 'P2', characterId: 'tanuki', isCpu: true },
+    { name: 'P3', characterId: 'kappa', isCpu: true },
+    { name: 'P4', characterId: 'maneki', isCpu: true },
+  ]);
+  const rolls = { 0: 2, 1: 6, 2: 4, 3: 4 };
+  const res1 = computeTurnOrderFromRolls(players, rolls, 12345);
+  const res2 = computeTurnOrderFromRolls(players, rolls, 12345);
+
+  assert.equal(res1.orderedPlayers[0].name, 'P2', 'highest roll 6 goes first');
+  assert.equal(res1.orderedPlayers[3].name, 'P1', 'lowest roll 2 goes last');
+  assert.deepEqual(
+    res1.orderedPlayers.map((p) => p.id),
+    [0, 1, 2, 3],
+    'ids must be re-indexed 0..N-1',
+  );
+  assert.deepEqual(
+    res1.orderedPlayers.map((p) => p.name),
+    res2.orderedPlayers.map((p) => p.name),
+    'same tieSeed must yield identical tiebreak order',
+  );
+  assert.equal(res1.rankByOriginalId[1], 1);
+  assert.equal(res1.rankByOriginalId[0], 4);
 });
