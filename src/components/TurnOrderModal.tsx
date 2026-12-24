@@ -119,6 +119,8 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
   isHost = true,
   onComplete,
 }) => {
+  // Freeze the seat roster for this ceremony so incoming re-indexed players never swap dice numbers
+  const [ceremonyPlayers] = useState<PlayerState[]>(() => players);
   const [rollsById, setRollsById] = useState<Record<number, number>>({});
   const [tumblingIds, setTumblingIds] = useState<Record<number, number>>({});
   const [liveStates, setLiveStates] = useState<LiveMiniGameStateData[]>([]);
@@ -133,20 +135,23 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
   const tieSeed = useMemo(() => hashRoundKeyToSeed(roundKey || 'order'), [roundKey]);
 
   const humanPlayers = useMemo(
-    () =>
-      isOnline
-        ? players.filter((p) => !p.isCpu)
-        : players.filter((p) => !p.isCpu),
-    [isOnline, players],
+    () => ceremonyPlayers.filter((p) => !p.isCpu),
+    [ceremonyPlayers],
   );
 
   // Offline: pick the next unrolled human so pass-and-play users roll one by one
   const nextLocalHuman = useMemo(
     () =>
       isOnline
-        ? players.find((p) => p.id === myPlayerId) ?? null
-        : humanPlayers.find((p) => rollsById[p.id] === undefined && tumblingIds[p.id] === undefined) ?? null,
-    [isOnline, players, myPlayerId, humanPlayers, rollsById, tumblingIds],
+        ? ceremonyPlayers.find(
+            (p) =>
+              (myUid && 'ownerUid' in p && (p as { ownerUid?: string }).ownerUid === myUid) ||
+              p.id === myPlayerId,
+          ) ?? null
+        : humanPlayers.find(
+            (p) => rollsById[p.id] === undefined && tumblingIds[p.id] === undefined,
+          ) ?? null,
+    [isOnline, ceremonyPlayers, myUid, myPlayerId, humanPlayers, rollsById, tumblingIds],
   );
 
   // Subscribe to remote human dice rolls in online mode
@@ -158,7 +163,7 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
     return () => unsub();
   }, [isOnline, roomId, roundKey]);
 
-  // Apply remote human rolls when they arrive
+  // Apply remote human rolls when they arrive (matched strictly by ownerUid against frozen roster)
   useEffect(() => {
     if (!isOnline) return;
     setRollsById((prev) => {
@@ -166,15 +171,19 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
       const next = { ...prev };
       for (const s of liveStates) {
         if (s.action !== 'order_roll') continue;
-        if (s.seatIndex < 0 || s.seatIndex >= players.length) continue;
-        if (next[s.seatIndex] !== undefined) continue;
+        const matched = ceremonyPlayers.find(
+          (p) => !p.isCpu && 'ownerUid' in p && (p as { ownerUid?: string }).ownerUid === s.uid,
+        );
+        const targetId = matched ? matched.id : s.seatIndex;
+        if (targetId < 0 || targetId >= ceremonyPlayers.length) continue;
+        if (next[targetId] !== undefined) continue;
         const val = Math.max(1, Math.min(6, Math.round(s.score)));
-        next[s.seatIndex] = val;
+        next[targetId] = val;
         changed = true;
       }
       return changed ? next : prev;
     });
-  }, [isOnline, liveStates, players.length]);
+  }, [isOnline, liveStates, ceremonyPlayers]);
 
   const allHumansRolled = useMemo(
     () => humanPlayers.every((p) => rollsById[p.id] !== undefined),
@@ -182,14 +191,14 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
   );
 
   const allRolled = useMemo(
-    () => players.length > 0 && players.every((p) => rollsById[p.id] !== undefined),
-    [players, rollsById],
+    () => ceremonyPlayers.length > 0 && ceremonyPlayers.every((p) => rollsById[p.id] !== undefined),
+    [ceremonyPlayers, rollsById],
   );
 
   // Roll CPUs automatically after all humans have rolled (deterministic online seed!)
   useEffect(() => {
     if (!allHumansRolled || cpuScheduledRef.current) return;
-    const cpus = players.filter((p) => p.isCpu);
+    const cpus = ceremonyPlayers.filter((p) => p.isCpu);
     if (cpus.length === 0) return;
 
     cpuScheduledRef.current = true;
@@ -206,31 +215,35 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
         );
       }, 320 + idx * 340);
     });
-  }, [allHumansRolled, isOnline, players, roundKey]);
+  }, [allHumansRolled, isOnline, ceremonyPlayers, roundKey]);
 
   const orderResult = useMemo(() => {
     if (!allRolled) return null;
-    return computeTurnOrderFromRolls(players, rollsById, tieSeed);
-  }, [allRolled, players, rollsById, tieSeed]);
+    return computeTurnOrderFromRolls(ceremonyPlayers, rollsById, tieSeed);
+  }, [allRolled, ceremonyPlayers, rollsById, tieSeed]);
+  const orderResultRef = useRef(orderResult);
+  orderResultRef.current = orderResult;
+  const rollsByIdRef = useRef(rollsById);
+  rollsByIdRef.current = rollsById;
 
-  // Auto-advance after revealing final turn order
+  // Auto-advance after revealing final turn order (only depends on allRolled flipping true)
   useEffect(() => {
-    if (!allRolled || !orderResult || completedRef.current) return;
+    if (!allRolled || completedRef.current) return;
     sound.playFanfare();
     setAutoCountdown(2);
 
     const t1 = window.setTimeout(() => setAutoCountdown(1), 1100);
     const t2 = window.setTimeout(() => {
-      if (completedRef.current) return;
+      if (completedRef.current || !orderResultRef.current) return;
       completedRef.current = true;
-      onCompleteRef.current(orderResult.orderedPlayers, rollsById);
+      onCompleteRef.current(orderResultRef.current.orderedPlayers, rollsByIdRef.current);
     }, 2400);
 
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [allRolled, orderResult, rollsById]);
+  }, [allRolled]);
 
   // Tumbling animation preview loop for any currently rolling die
   useEffect(() => {
@@ -263,7 +276,7 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
       sound.playDiceResult(rolledValue >= 5);
       setRollsById((prev) => ({ ...prev, [seat.id]: rolledValue }));
 
-      if (isOnline && roomId && myUid && seat.id === myPlayerId) {
+      if (isOnline && roomId && myUid && seat.id === nextLocalHuman?.id) {
         seqRef.current += 1;
         void publishLiveMiniGameState({
           roomId,
@@ -313,7 +326,7 @@ export const TurnOrderModal: React.FC<TurnOrderModalProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          {players.map((p) => {
+          {ceremonyPlayers.map((p) => {
             const rolled = rollsById[p.id];
             const tumbling = tumblingIds[p.id];
             const char = CHARACTERS[p.characterId];

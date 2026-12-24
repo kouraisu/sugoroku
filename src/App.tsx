@@ -422,12 +422,19 @@ export default function App() {
         const isMyActiveSeat =
           room.activeUid === firebaseUser.uid ||
           (!room.activeUid && room.hostId === firebaseUser.uid);
+        const isExitingOverlayPhase =
+          prevRoom?.phase === 'turn_order' ||
+          prevRoom?.phase === 'minigame_play' ||
+          prevRoom?.phase === 'minigame_result' ||
+          (room.phase === 'ready' && prevRoom?.phase !== 'ready');
         const shouldIgnoreEcho =
           isMyActiveSeat &&
           localTurnKeyRef.current === incomingTurnKey &&
           !room.pendingMiniGame &&
           room.phase !== 'turn_order' &&
-          room.phase !== 'minigame_result';
+          room.phase !== 'minigame_play' &&
+          room.phase !== 'minigame_result' &&
+          !isExitingOverlayPhase;
 
         if (!shouldIgnoreEcho) {
           const isObserver = !isMyActiveSeat;
@@ -460,7 +467,15 @@ export default function App() {
             }
           }
 
-          localTurnKeyRef.current = incomingTurnKey;
+          if (
+            room.phase === 'turn_order' ||
+            room.phase === 'minigame_play' ||
+            room.phase === 'minigame_result'
+          ) {
+            localTurnKeyRef.current = '';
+          } else {
+            localTurnKeyRef.current = incomingTurnKey;
+          }
           setPlayers(room.players);
           setCurrentPlayerIndex(room.currentPlayerIndex);
           setTurnNumber(room.turnNumber);
@@ -677,6 +692,23 @@ export default function App() {
       if (isOnlineMatch && activeRoomId && onlineRoom) {
         if (!isOnlineHost) return;
         const firstSeat = orderedPlayers[0] as OnlineSeatPlayer | undefined;
+        const startMsg = `順番決定！${firstSeat?.name ?? ''} からスタート！`;
+        localTurnKeyRef.current = '';
+        setPlayers(orderedPlayers);
+        setCurrentPlayerIndex(0);
+        setTurnNumber(1);
+        setPhase('ready');
+        setDiceValues([1]);
+        setDiceBonus(0);
+        setStatusMessage(startMsg);
+        sound.playSuccess();
+        if (firstSeat) {
+          emitFx('turn_start', 0, 'ゲームスタート！', {
+            subtitle: `1番手: ${firstSeat.name}`,
+            accent: CHARACTERS[firstSeat.characterId].color,
+            durationMs: 1350,
+          });
+        }
         void syncRoomTurnState(activeRoomId, {
           players: orderedPlayers as OnlineSeatPlayer[],
           currentPlayerIndex: 0,
@@ -685,7 +717,7 @@ export default function App() {
           phase: 'ready',
           diceValues: [1],
           diceBonus: 0,
-          statusMessage: `順番決定！${firstSeat?.name ?? ''} からスタート！`,
+          statusMessage: startMsg,
           pendingMiniGame: '',
           pendingRoundKey: '',
           lastMiniGameResults: [],
@@ -1983,6 +2015,7 @@ export default function App() {
         !pendingEvent &&
         !showCatalog &&
         !players[currentPlayerIndex]?.isCpu &&
+        (!isOnlineMatch || isMyOnlineTurn) &&
         e.code === 'Space'
       ) {
         e.preventDefault();
@@ -1996,6 +2029,8 @@ export default function App() {
     branchInfo,
     currentPlayerIndex,
     handleRollDice,
+    isMyOnlineTurn,
+    isOnlineMatch,
     pendingEvent,
     phase,
     players,
@@ -2143,6 +2178,7 @@ export default function App() {
             cpuDifficulty={cpuDifficulty}
             cpuSpeed={cpuSpeed}
             hideCpuSpeed={isOnlineMatch}
+            isMyOnlineTurn={isMyOnlineTurn}
             players={players}
             currentPlayerIndex={currentPlayerIndex}
             turnNumber={turnNumber}
@@ -2223,6 +2259,7 @@ export default function App() {
         phase === 'turn_order' &&
         (!isOnlineMatch || (onlineRoom && myOnlineSeat && activeRoomId && firebaseUser)) && (
           <TurnOrderModal
+            key={isOnlineMatch && onlineRoom ? onlineRoom.pendingRoundKey || 'online_order' : 'local_order'}
             players={isOnlineMatch && onlineRoom ? onlineRoom.players : players}
             isOnline={isOnlineMatch}
             roomId={activeRoomId}

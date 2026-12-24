@@ -12,6 +12,7 @@ interface SugorokuBoardProps {
   cpuDifficulty: CpuDifficulty;
   cpuSpeed?: 1 | 2 | 4;
   hideCpuSpeed?: boolean;
+  isMyOnlineTurn?: boolean;
   players: PlayerState[];
   currentPlayerIndex: number;
   turnNumber: number;
@@ -89,6 +90,7 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
   cpuDifficulty,
   cpuSpeed = 1,
   hideCpuSpeed = false,
+  isMyOnlineTurn = true,
   players,
   currentPlayerIndex,
   turnNumber,
@@ -104,7 +106,8 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const activePlayer = players[currentPlayerIndex];
-  const canHumanRoll = !activePlayer.isCpu && phase === 'ready';
+  const canHumanRoll = !activePlayer.isCpu && phase === 'ready' && isMyOnlineTurn;
+  const isWaitingRemoteHuman = !activePlayer.isCpu && phase === 'ready' && !isMyOnlineTurn;
   const showCpuControls = activePlayer.isCpu && phase !== 'minigame_play';
   const starGoalLeft = Math.max(0, STAR_TARGET_COUNT - Math.max(...players.map((p) => p.stars)));
   const dynamicShift = getDynamicCourseDiceShift(course.id, turnNumber);
@@ -333,7 +336,9 @@ export const SugorokuBoard: React.FC<SugorokuBoardProps> = ({
                     ? '回転中...'
                     : phase === 'moving'
                       ? '移動中...'
-                      : 'サイコロを振る'}
+                      : isWaitingRemoteHuman
+                        ? `${activePlayer.name} の番…`
+                        : 'サイコロを振る'}
                 </button>
               )}
             </div>
