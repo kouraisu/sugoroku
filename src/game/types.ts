@@ -11,7 +11,8 @@ export type TurnPhase =
   | 'minigame_intro'
   | 'minigame_play'
   | 'minigame_result'
-  | 'duel_select';
+  | 'duel_select'
+  | 'grand_happening';
 
 export type CharacterId = 'kitsune' | 'tanuki' | 'kappa' | 'maneki';
 

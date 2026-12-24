@@ -647,6 +647,47 @@ class SoundEngine {
       );
     }
   }
+
+  playGrandHappening(kind: 'rumble' | 'blizzard' | 'splash' | 'thunder' | 'festival') {
+    this.unlock();
+    // Dramatic opening taiko + hyoshigi attention sting
+    this.playDrum('don');
+    setTimeout(() => this.playDrum('don'), 140);
+    if (kind === 'rumble') {
+      // Deep volcanic eruption rumble + crackling lava pops
+      this.playTone(68, 1.4, 'sawtooth', 0.22, 0, { endFreq: 34, filterFreq: 220, reverb: 0.5 });
+      this.playNoise(1.5, 0.2, 0.05, 'lowpass', 380, 0.9, { reverb: 0.5 });
+      for (let i = 0; i < 4; i++) {
+        this.playTone(130 + i * 25, 0.24, 'triangle', 0.14, 0.35 + i * 0.22, { endFreq: 52, reverb: 0.35 });
+      }
+    } else if (kind === 'blizzard') {
+      // Howling alpine wind sweep + icy crystal chimes
+      this.playNoise(1.7, 0.16, 0, 'bandpass', 620, 2.2, { reverb: 0.45, attack: 0.15 });
+      this.playNoise(1.4, 0.1, 0.2, 'bandpass', 1400, 3.0, { reverb: 0.45, attack: 0.2 });
+      [1318, 1568, 1760, 2093].forEach((f, idx) => {
+        this.playTone(f, 0.25, 'sine', 0.06, 0.28 + idx * 0.12, { reverb: 0.4 });
+      });
+    } else if (kind === 'splash') {
+      // Shimmering underwater harp rush + surging wave noise
+      this.playNoise(1.2, 0.13, 0, 'bandpass', 900, 1.1, { reverb: 0.45, attack: 0.1 });
+      [392, 494, 587, 784, 988, 1175, 1568].forEach((f, idx) => {
+        this.playTone(f, 0.3, 'sine', 0.1, 0.1 + idx * 0.08, { reverb: 0.48 });
+      });
+    } else if (kind === 'thunder') {
+      // Sharp lightning crack + rolling thunder boom
+      this.playNoise(0.14, 0.22, 0.08, 'highpass', 1800, 0.8, { reverb: 0.4 });
+      this.playTone(92, 1.2, 'sawtooth', 0.18, 0.12, { endFreq: 32, filterFreq: 300, reverb: 0.55 });
+      this.playNoise(1.3, 0.18, 0.15, 'lowpass', 420, 0.9, { reverb: 0.5 });
+    } else {
+      // Grand festival brass & fireworks fanfare
+      this.playFirework();
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+        this.playTone(f, 0.34, 'triangle', 0.12, 0.12 + idx * 0.075, { reverb: 0.4 });
+      });
+      setTimeout(() => this.playFirework(), 520);
+      this.playApplause(1.1, 0.4);
+    }
+  }
 }
 
 export const sound = new SoundEngine();

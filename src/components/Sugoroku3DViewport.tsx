@@ -5,6 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHARACTERS, CHARACTER_ORDER } from '../game/boardData';
 import { findBoardPath } from '../game/rules';
 import { BoardCourse, GameScreenState, PlayerState, TurnPhase } from '../game/types';
+import { ActiveGrandHappening } from '../game/grandHappenings';
+import { GrandHappeningFXController } from '../three/grandHappeningFx';
 import { BoardBannerEvent } from './BoardBannerFX';
 import { sound } from '../game/sound';
 import {
@@ -88,6 +90,7 @@ interface Sugoroku3DViewportProps {
   cameraMode: CameraViewMode;
   isModalBlocking: boolean;
   fxEvent?: BoardBannerEvent | null;
+  grandHappening?: ActiveGrandHappening | null;
   onDiceClick?: () => void;
 }
 
@@ -178,6 +181,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
   cameraMode,
   isModalBlocking,
   fxEvent,
+  grandHappening,
   onDiceClick,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -193,6 +197,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     cameraMode,
     isModalBlocking,
     fxEvent,
+    grandHappening,
     onDiceClick,
   });
   propsRef.current = {
@@ -205,6 +210,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     cameraMode,
     isModalBlocking,
     fxEvent,
+    grandHappening,
     onDiceClick,
   };
 
@@ -225,9 +231,9 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
   }, [cameraMode, currentPlayerIndex, screenState]);
 
   useEffect(() => {
-    if (builtCourseIdRef.current !== course.id) {
+    if (builtCourseIdRef.current !== course.id && rebuildCourseRef.current) {
       builtCourseIdRef.current = course.id;
-      rebuildCourseRef.current?.(course);
+      rebuildCourseRef.current(course);
     }
   }, [course]);
 
@@ -510,6 +516,10 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     scene.add(courseGroup);
     const skyDomeHolder = new THREE.Group();
     scene.add(skyDomeHolder);
+    const grandFx = new GrandHappeningFXController();
+    scene.add(grandFx.group);
+    const baseFogColor = new THREE.Color(0xdaf3ff);
+    const tempGrandFogColor = new THREE.Color();
 
     const dynamicDisposables: { dispose: () => void }[] = [];
     let cachedTileMap = new Map<number, ReturnType<typeof tileToWorld>>();
@@ -583,6 +593,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
                   ? 0xf5ecd7
                   : 0xdaf3ff;
         scene.fog.color.setHex(fogHex);
+        baseFogColor.setHex(fogHex);
       }
 
       // Reset & theme shared island surfaces, ocean, lights, rock tints & outer sky props
@@ -1921,6 +1932,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     };
 
     buildCourseGeometry(propsRef.current.course);
+    builtCourseIdRef.current = propsRef.current.course.id;
     rebuildCourseRef.current = buildCourseGeometry;
 
     // 4 Character Pawns Pool
@@ -2188,6 +2200,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
     // Track previous phase & fxEvent for synchronized bursts and camera punch
     let prevPhase: TurnPhase = propsRef.current.phase;
     let lastFxSeq = propsRef.current.fxEvent?.seq ?? 0;
+    let lastGrandSeq = 0;
     let shakeMag = 0;
     let victoryFireworkTimer = 0;
     let lastTime = performance.now();
@@ -2745,10 +2758,41 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
         sw.mat.opacity = (1 - prog) * 0.92;
       }
 
+      // Synchronize 3D Grand Happening map spectacle
+      const activeGrand = propsRef.current.grandHappening ?? null;
+      const grandCallbacks = {
+        spawnBurst,
+        spawnShockwave,
+        spawnFirework,
+        addShake: (amt: number) => {
+          shakeMag = Math.max(shakeMag, amt);
+        },
+      };
+      if (activeGrand && activeGrand.seq !== lastGrandSeq) {
+        lastGrandSeq = activeGrand.seq;
+        grandFx.start(activeGrand, grandCallbacks);
+      } else if (!activeGrand && lastGrandSeq !== 0) {
+        lastGrandSeq = 0;
+        grandFx.stop();
+        if (scene.fog instanceof THREE.Fog) {
+          scene.fog.color.copy(baseFogColor);
+        }
+      }
+      const grandFrame = grandFx.update(dt, elapsed, grandCallbacks);
+      if (grandFrame.active && scene.fog instanceof THREE.Fog && grandFrame.fogHex !== null) {
+        tempGrandFogColor.setHex(grandFrame.fogHex);
+        scene.fog.color.copy(baseFogColor).lerp(tempGrandFogColor, grandFrame.fogBlend * 0.85);
+      }
+
       // Camera Choreography with exponential damping
       const camDt = Math.min(Math.max(rawDt, 0.001), 0.14);
       const camDamp = 1 - Math.exp(-6.5 * camDt);
-      if (curScreen === 'title') {
+      if (grandFrame.active && grandFrame.camPos && grandFrame.camLook) {
+        const movieDamp = 1 - Math.exp(-4.2 * camDt);
+        camera.position.lerp(grandFrame.camPos, movieDamp);
+        controls.target.lerp(grandFrame.camLook, movieDamp);
+        camera.lookAt(controls.target);
+      } else if (curScreen === 'title') {
         const orbitAngle = elapsed * 0.14;
         _desiredCamPos.set(
           Math.sin(orbitAngle) * 54,
@@ -2873,6 +2917,7 @@ export const Sugoroku3DViewport: React.FC<Sugoroku3DViewportProps> = ({
       turnHaloMat.dispose();
       ambientGeo.dispose();
       ambientMat.dispose();
+      grandFx.dispose();
 
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

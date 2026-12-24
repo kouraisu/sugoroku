@@ -95,6 +95,16 @@ import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { OnlineMiniGameRunner } from './components/OnlineMiniGameRunner';
 import { OnlineMiniGameResultModal } from './components/OnlineMiniGameResultModal';
 import { TurnOrderModal } from './components/TurnOrderModal';
+import { GrandHappeningOverlay } from './components/GrandHappeningOverlay';
+import {
+  ActiveGrandHappening,
+  GrandHappeningId,
+  GRAND_HAPPENINGS,
+  applyGrandHappeningEffects,
+  buildGrandHappeningFromToken,
+  encodeGrandHappeningToken,
+  pickTurnStartGrandHappening,
+} from './game/grandHappenings';
 
 const STATS_STORAGE_KEY = 'wakuwaku_sugoroku_stats_v1';
 const PREFS_STORAGE_KEY = 'wakuwaku_sugoroku_prefs_v1';
@@ -170,7 +180,15 @@ function saveStats(stats: PersistedStats) {
 
 export default function App() {
   const [screenState, setScreenState] = useState<GameScreenState>('title');
-  const [courseId, setCourseId] = useState<BoardCourseId>('standard');
+  const [courseId, setCourseId] = useState<BoardCourseId>(() => {
+    try {
+      const c = new URLSearchParams(window.location.search).get('course') as BoardCourseId | null;
+      if (c && c in BOARD_COURSES) return c;
+    } catch {
+      // Ignore URL parsing errors
+    }
+    return 'standard';
+  });
   const [winRule, setWinRule] = useState<WinRuleMode>(() => loadPrefs().winRule);
   const [cpuDifficulty, setCpuDifficulty] = useState<CpuDifficulty>(() => loadPrefs().cpuDifficulty);
   const [cpuSpeed, setCpuSpeed] = useState<1 | 2 | 4>(1);
@@ -226,6 +244,7 @@ export default function App() {
   const [finalRankings, setFinalRankings] = useState<FinalRankingEntry[]>([]);
   const [fxEvent, setFxEvent] = useState<BoardBannerEvent | null>(null);
   const [activeBanner, setActiveBanner] = useState<BoardBannerEvent | null>(null);
+  const [activeGrandHappening, setActiveGrandHappening] = useState<ActiveGrandHappening | null>(null);
 
   // Firebase Auth & Online Room Multiplayer State
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -243,6 +262,16 @@ export default function App() {
   const lastMiniGameRef = useRef<MiniGameId | null>(null);
   const minigamePlayedThisRoundRef = useRef<boolean>(false);
   const cpuItemUsedTurnRef = useRef<string | null>(null);
+  const grandSeqRef = useRef<number>(0);
+  const lastGrandHappeningIdRef = useRef<GrandHappeningId | null>(null);
+  const lastGrandCheckTurnRef = useRef<number>(0);
+  const lastRemoteGrandTokenRef = useRef<string>('');
+  const pendingAfterGrandRef = useRef<{
+    basePlayers: PlayerState[];
+    nextIndex: number;
+    nextTurnNum: number;
+    happeningId: GrandHappeningId;
+  } | null>(null);
   const cpuSpeedRef = useRef<1 | 2 | 4>(1);
   cpuSpeedRef.current = cpuSpeed;
   const timersRef = useRef<number[]>([]);
@@ -358,6 +387,7 @@ export default function App() {
       statusMessage: string;
       pendingMiniGame?: string;
       pendingRoundKey?: string;
+      pendingGrandHappening?: string;
       lastMiniGameResults?: SyncedMiniGameResultEntry[];
       status?: 'playing' | 'finished';
     }) => {
@@ -386,6 +416,9 @@ export default function App() {
         statusMessage: opts.statusMessage,
         pendingMiniGame: opts.pendingMiniGame ?? '',
         pendingRoundKey: opts.pendingRoundKey ?? '',
+        ...(opts.pendingGrandHappening !== undefined
+          ? { pendingGrandHappening: opts.pendingGrandHappening }
+          : { pendingGrandHappening: '' }),
         ...(opts.lastMiniGameResults !== undefined
           ? { lastMiniGameResults: opts.lastMiniGameResults }
           : {}),
@@ -424,6 +457,7 @@ export default function App() {
           (!room.activeUid && room.hostId === firebaseUser.uid);
         const isExitingOverlayPhase =
           prevRoom?.phase === 'turn_order' ||
+          prevRoom?.phase === 'grand_happening' ||
           prevRoom?.phase === 'minigame_play' ||
           prevRoom?.phase === 'minigame_result' ||
           (room.phase === 'ready' && prevRoom?.phase !== 'ready');
@@ -432,6 +466,7 @@ export default function App() {
           localTurnKeyRef.current === incomingTurnKey &&
           !room.pendingMiniGame &&
           room.phase !== 'turn_order' &&
+          room.phase !== 'grand_happening' &&
           room.phase !== 'minigame_play' &&
           room.phase !== 'minigame_result' &&
           !isExitingOverlayPhase;
@@ -468,7 +503,46 @@ export default function App() {
           }
 
           if (
+            room.phase === 'grand_happening' &&
+            room.pendingGrandHappening &&
+            room.pendingGrandHappening !== lastRemoteGrandTokenRef.current
+          ) {
+            lastRemoteGrandTokenRef.current = room.pendingGrandHappening;
+            const rebuilt = buildGrandHappeningFromToken(
+              room.pendingGrandHappening,
+              BOARD_COURSES[room.courseId],
+              room.players,
+            );
+            if (rebuilt) {
+              grandSeqRef.current += 1;
+              const syncedGh = { ...rebuilt, seq: grandSeqRef.current };
+              pendingAfterGrandRef.current = {
+                basePlayers: room.players,
+                nextIndex: room.currentPlayerIndex,
+                nextTurnNum: room.turnNumber,
+                happeningId: syncedGh.id,
+              };
+              setActiveGrandHappening(syncedGh);
+              const sfxKind =
+                syncedGh.id === 'volcano_eruption' || syncedGh.id === 'volcano_magma_wave'
+                  ? 'rumble'
+                  : syncedGh.id === 'snow_blizzard' || syncedGh.id === 'snow_giant_snowball'
+                    ? 'blizzard'
+                    : syncedGh.id === 'ocean_fish_stampede' || syncedGh.id === 'ocean_maelstrom'
+                      ? 'splash'
+                      : syncedGh.id === 'cloud_thunderstorm'
+                        ? 'thunder'
+                        : 'festival';
+              sound.playGrandHappening(sfxKind);
+            }
+          } else if (room.phase !== 'grand_happening') {
+            lastRemoteGrandTokenRef.current = '';
+            setActiveGrandHappening(null);
+          }
+
+          if (
             room.phase === 'turn_order' ||
+            room.phase === 'grand_happening' ||
             room.phase === 'minigame_play' ||
             room.phase === 'minigame_result'
           ) {
@@ -667,8 +741,13 @@ export default function App() {
     setActiveMiniGame(null);
     setShowCatalog(false);
     setFinalRankings([]);
+    setActiveGrandHappening(null);
     minigamePlayedThisRoundRef.current = false;
     cpuItemUsedTurnRef.current = null;
+    lastGrandHappeningIdRef.current = null;
+    lastGrandCheckTurnRef.current = 0;
+    lastRemoteGrandTokenRef.current = '';
+    pendingAfterGrandRef.current = null;
     if (opts?.skipTurnOrder) {
       setPhase('ready');
       setStatusMessage(`${freshPlayers[0].name} のターン！サイコロを振ってください`);
@@ -773,6 +852,34 @@ export default function App() {
     const nextIdx = (onlineRoom.currentPlayerIndex + 1) % updated.length;
     const nextTurn = nextIdx === 0 ? onlineRoom.turnNumber + 1 : onlineRoom.turnNumber;
     const nextSeat = updated[nextIdx];
+    const shouldCheckGrand =
+      nextIdx === 0 && nextTurn >= 2 && lastGrandCheckTurnRef.current !== nextTurn;
+    if (shouldCheckGrand) {
+      lastGrandCheckTurnRef.current = nextTurn;
+      grandSeqRef.current += 1;
+      const gh = pickTurnStartGrandHappening(
+        { course: BOARD_COURSES[onlineRoom.courseId], players: updated, turnNumber: nextTurn },
+        { lastId: lastGrandHappeningIdRef.current, seq: grandSeqRef.current },
+      );
+      if (gh) {
+        lastGrandHappeningIdRef.current = gh.id;
+        void syncRoomTurnState(activeRoomId, {
+          players: updated,
+          currentPlayerIndex: nextIdx,
+          activeUid: '',
+          turnNumber: nextTurn,
+          phase: 'grand_happening',
+          diceValues: onlineRoom.diceValues,
+          diceBonus: 0,
+          statusMessage: `【大ハプニング発生】${gh.title}`,
+          pendingMiniGame: '',
+          pendingRoundKey: '',
+          pendingGrandHappening: encodeGrandHappeningToken(gh),
+          lastMiniGameResults: [],
+        });
+        return;
+      }
+    }
     void syncRoomTurnState(activeRoomId, {
       players: updated,
       currentPlayerIndex: nextIdx,
@@ -784,15 +891,136 @@ export default function App() {
       statusMessage: `次は ${nextSeat?.name ?? ''} のターン！`,
       pendingMiniGame: '',
       pendingRoundKey: '',
+      pendingGrandHappening: '',
       lastMiniGameResults: [],
     });
   }, [activeRoomId, isOnlineHost, onlineRoom]);
+
+  const playGrandHappeningSfx = useCallback((id: GrandHappeningId) => {
+    const sfxKind =
+      id === 'volcano_eruption' || id === 'volcano_magma_wave'
+        ? 'rumble'
+        : id === 'snow_blizzard' || id === 'snow_giant_snowball'
+          ? 'blizzard'
+          : id === 'ocean_fish_stampede' || id === 'ocean_maelstrom'
+            ? 'splash'
+            : id === 'cloud_thunderstorm'
+              ? 'thunder'
+              : 'festival';
+    sound.playGrandHappening(sfxKind);
+  }, []);
+
+  const triggerGrandHappening = useCallback(
+    (
+      gh: ActiveGrandHappening,
+      basePlayers: PlayerState[],
+      nextIndex: number,
+      nextTurnNum: number,
+    ) => {
+      lastGrandHappeningIdRef.current = gh.id;
+      pendingAfterGrandRef.current = {
+        basePlayers,
+        nextIndex,
+        nextTurnNum,
+        happeningId: gh.id,
+      };
+      setPlayers(basePlayers);
+      setCurrentPlayerIndex(nextIndex);
+      setTurnNumber(nextTurnNum);
+      setDiceBonus(0);
+      setPhase('grand_happening');
+      setStatusMessage(`【大ハプニング発生】${gh.title}`);
+      setActiveGrandHappening(gh);
+      playGrandHappeningSfx(gh.id);
+      if (activeRoomIdRef.current && onlineRoomRef.current?.status === 'playing') {
+        localTurnKeyRef.current = '';
+        pushOnlineSnapshot({
+          players: basePlayers,
+          currentPlayerIndex: nextIndex,
+          turnNumber: nextTurnNum,
+          phase: 'grand_happening',
+          diceValues,
+          diceBonus: 0,
+          statusMessage: `【大ハプニング発生】${gh.title}`,
+          pendingGrandHappening: encodeGrandHappeningToken(gh),
+        });
+      }
+    },
+    [diceValues, playGrandHappeningSfx, pushOnlineSnapshot],
+  );
+
+  const handleCompleteGrandHappening = useCallback(() => {
+    const pending = pendingAfterGrandRef.current;
+    pendingAfterGrandRef.current = null;
+    setActiveGrandHappening(null);
+    if (!pending) return;
+
+    // In online mode, only the host commits the post-cutscene state to Firestore
+    if (isOnlineMatch && !isOnlineHost) {
+      return;
+    }
+
+    const { nextPlayers, summaryText } = applyGrandHappeningEffects(
+      pending.happeningId,
+      course,
+      pending.basePlayers,
+    );
+    const nextPlayer = nextPlayers[pending.nextIndex] ?? nextPlayers[0];
+    const nextMsg = `${nextPlayer.name} のターン！（${summaryText}）`;
+    setPlayers(nextPlayers);
+    setCurrentPlayerIndex(pending.nextIndex);
+    setTurnNumber(pending.nextTurnNum);
+    setDiceBonus(0);
+    setPhase('ready');
+    setStatusMessage(nextMsg);
+    sound.playTurnStart();
+    emitFx('event', pending.nextIndex, '大ハプニング終了！', {
+      subtitle: `${nextPlayer.name} のターンへ`,
+      accent: GRAND_HAPPENINGS[pending.happeningId].accentHex,
+      durationMs: 1300,
+    });
+    localTurnKeyRef.current = `${pending.nextTurnNum}-${pending.nextIndex}`;
+    if (activeRoomIdRef.current && onlineRoomRef.current?.status === 'playing') {
+      pushOnlineSnapshot({
+        players: nextPlayers,
+        currentPlayerIndex: pending.nextIndex,
+        turnNumber: pending.nextTurnNum,
+        phase: 'ready',
+        diceValues,
+        diceBonus: 0,
+        statusMessage: nextMsg,
+        pendingGrandHappening: '',
+      });
+    }
+  }, [course, diceValues, emitFx, isOnlineHost, isOnlineMatch, pushOnlineSnapshot]);
 
   // Support ?autostart=1 for deterministic verification & quick play
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
+      const requestedCourse = params.get('course') as BoardCourseId | null;
+      const validCourse =
+        requestedCourse && requestedCourse in BOARD_COURSES ? requestedCourse : courseId;
+      if (requestedCourse && requestedCourse in BOARD_COURSES) {
+        setCourseId(requestedCourse);
+      }
       startNewGame({ skipTurnOrder: true });
+      const requestedHappening = params.get('happening') as GrandHappeningId | null;
+      if (requestedHappening && requestedHappening in GRAND_HAPPENINGS) {
+        window.setTimeout(() => {
+          const initPlayers = createInitialPlayers(playerConfigs.slice(0, playerCount)).map(
+            (p, idx) => ({ ...p, tileId: Math.max(2, 12 - idx * 3), coins: 35 - idx * 5 }),
+          );
+          grandSeqRef.current += 1;
+          const gh = pickTurnStartGrandHappening(
+            { course: BOARD_COURSES[validCourse], players: initPlayers, turnNumber: 2 },
+            { forcedId: requestedHappening, seq: grandSeqRef.current },
+          );
+          if (gh) {
+            triggerGrandHappening(gh, initPlayers, 0, 2);
+          }
+        }, 450);
+      }
     }
     return () => clearScheduledTimers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -897,6 +1125,20 @@ export default function App() {
         setTurnNumber((t) => t + 1);
       }
 
+      const nextTurnNum = wrappedRound ? turnNumber + 1 : turnNumber;
+      if (wrappedRound && nextTurnNum >= 2 && lastGrandCheckTurnRef.current !== nextTurnNum) {
+        lastGrandCheckTurnRef.current = nextTurnNum;
+        grandSeqRef.current += 1;
+        const gh = pickTurnStartGrandHappening(
+          { course, players: latestPlayers, turnNumber: nextTurnNum },
+          { lastId: lastGrandHappeningIdRef.current, seq: grandSeqRef.current },
+        );
+        if (gh) {
+          triggerGrandHappening(gh, latestPlayers, nextIndex, nextTurnNum);
+          return;
+        }
+      }
+
       setCurrentPlayerIndex(nextIndex);
       setPhase('ready');
       setDiceBonus(0);
@@ -909,7 +1151,6 @@ export default function App() {
         accent: CHARACTERS[nextPlayer.characterId].color,
         durationMs: 1100,
       });
-      const nextTurnNum = wrappedRound ? turnNumber + 1 : turnNumber;
       localTurnKeyRef.current = `${nextTurnNum}-${nextIndex}`;
       pushOnlineSnapshot({
         players: latestPlayers,
@@ -921,7 +1162,7 @@ export default function App() {
         statusMessage: nextMsg,
       });
     },
-    [diceValues, emitFx, pushOnlineSnapshot, turnNumber],
+    [course, diceValues, emitFx, pushOnlineSnapshot, triggerGrandHappening, turnNumber],
   );
 
   const launchBoardMiniGame = useCallback(
@@ -2079,6 +2320,7 @@ export default function App() {
         cameraMode={cameraMode}
         isModalBlocking={isModalBlocking}
         fxEvent={fxEvent}
+        grandHappening={activeGrandHappening}
         onDiceClick={handleRollDice}
       />
 
@@ -2270,6 +2512,16 @@ export default function App() {
             onComplete={(ordered) => handleCompleteTurnOrder(ordered)}
           />
         )}
+
+      {/* Grand Happening Movie Cutscene Overlay */}
+      {screenState === 'playing' && activeGrandHappening && (
+        <GrandHappeningOverlay
+          event={activeGrandHappening}
+          players={players}
+          canSkip={!isOnlineMatch || isOnlineHost}
+          onComplete={handleCompleteGrandHappening}
+        />
+      )}
 
       {/* Synchronized Online Mini-Game */}
       {isOnlineMatch &&

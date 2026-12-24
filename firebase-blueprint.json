@@ -64,7 +64,7 @@
         },
         "phase": {
           "type": "string",
-          "enum": ["turn_order", "ready", "rolling", "moving", "branch_choice", "tile_event", "shop", "minigame_intro", "minigame_play", "minigame_result", "duel_select"],
+          "enum": ["turn_order", "ready", "rolling", "moving", "branch_choice", "tile_event", "shop", "minigame_intro", "minigame_play", "minigame_result", "duel_select", "grand_happening"],
           "description": "Current turn phase."
         },
         "diceValues": {
@@ -93,6 +93,11 @@
           "type": "string",
           "maxLength": 64,
           "description": "Unique round token for mini-game score submissions."
+        },
+        "pendingGrandHappening": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Compact synchronized grand happening cutscene token or empty string."
         },
         "lastMiniGameResults": {
           "type": "array",

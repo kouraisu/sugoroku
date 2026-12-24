@@ -60,6 +60,7 @@ export interface OnlineRoomData {
   players: OnlineSeatPlayer[];
   pendingMiniGame: string;
   pendingRoundKey: string;
+  pendingGrandHappening?: string;
   lastMiniGameResults?: SyncedMiniGameResultEntry[];
 }
 
@@ -391,6 +392,7 @@ export async function syncRoomTurnState(
     statusMessage: string;
     pendingMiniGame: string;
     pendingRoundKey: string;
+    pendingGrandHappening?: string;
     lastMiniGameResults?: SyncedMiniGameResultEntry[];
   },
 ): Promise<void> {
@@ -419,6 +421,9 @@ export async function syncRoomTurnState(
       statusMessage: clampStr(patch.statusMessage, 160, ''),
       pendingMiniGame: patch.pendingMiniGame.slice(0, 40),
       pendingRoundKey: patch.pendingRoundKey.slice(0, 64),
+      ...(patch.pendingGrandHappening !== undefined
+        ? { pendingGrandHappening: patch.pendingGrandHappening.slice(0, 64) }
+        : {}),
       ...(cleanResults !== undefined ? { lastMiniGameResults: cleanResults } : {}),
       updatedAt: serverTimestamp(),
     });
